@@ -7,6 +7,11 @@ struct PlaceSearch: View {
     @StateObject private var voice = VoiceInput()
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("learn") private var learn = false
+    @AppStorage("recentQueries") private var recent = Data()
+    private var suggestions: [String] {
+        (try? JSONDecoder().decode([String].self, from: recent)) ?? []
+    }
     @AppStorage("preferredStore") private var preferredStore = ""
     @State private var query = ""
     @State private var results: [Place] = []
@@ -30,6 +35,22 @@ struct PlaceSearch: View {
                     }
                 }
                 if title == "Add stop" {
+                    LocationImport(query: $query)
+                    DisclosureGroup("Routine suggestions") {
+                        Toggle("Learn on this device", isOn: $learn)
+                            .onChange(of: learn) { if !learn { recent = Data() } }
+                        Text("Suggest repeated stop searches from the last 20 confirmed stops. Turning this off deletes them.").font(.footnote)
+                        if learn {
+                            ForEach(suggestions.reduce(into: [String]()) { list, name in
+                                if !list.contains(name) && suggestions.filter({ $0 == name }).count > 1 {
+                                    list.append(name)
+                                }
+                            }, id: \.self) { name in
+                                Button(name) { query = name }
+                            }
+                            Button("Delete routine data", role: .destructive) { recent = Data() }
+                        }
+                    }
                     Section("Preferred store") {
                         if !preferredStore.isEmpty {
                             Button("Search for " + preferredStore) {
@@ -50,6 +71,9 @@ struct PlaceSearch: View {
                 if results.isEmpty { Text(status).foregroundStyle(.secondary) }
                 ForEach(results) { place in
                     Button {
+                        if learn && title == "Add stop" {
+                            recent = (try? JSONEncoder().encode(Array(([query] + suggestions).prefix(20)))) ?? Data()
+                        }
                         select(place)
                         dismiss()
                     } label: {

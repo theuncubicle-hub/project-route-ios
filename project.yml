@@ -23,6 +23,8 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Use your location as the start of a route when requested.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Speak a destination when you tap the microphone.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Transcribe a destination on this device for review before search.
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Read locations from events today when you request them.
+        INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: Read locations from incomplete reminders when you request them.
 schemes:
   ProjectRoute:
     build:

@@ -22,6 +22,9 @@ struct Dashboard: View {
     @State private var plan: Plan?
     @State private var task: Task<Void, Never>?
     @State private var status: String?
+    @AppStorage("replan") private var mode = "Ask first"
+    @State private var offer = false
+    @State private var previousPlan = false
     @AppStorage("mpg") private var mpg = 0.0
     @AppStorage("price") private var price = 0.0
 
@@ -53,6 +56,12 @@ struct Dashboard: View {
             } footer: {
                 Text("Apple Maps receives searches and road estimate requests. Plan while parked.")
             }
+            if offer {
+                Section {
+                    Button("Recalculate after edits?") { calculate() }
+                    Button("Later") { offer = false }
+                }
+            }
             if let plan {
                 Summary(plan: plan, mpg: mpg, price: price)
                 Section("Upcoming stops") {
@@ -75,6 +84,12 @@ struct Dashboard: View {
                 }
             }
         }
+        .onChange(of: pins.map(\.id)) {
+            guard previousPlan, start != nil, !stops.isEmpty, ending != "Choose end" else { return }
+            if mode == "Automatic" { calculate() }
+            if mode == "Ask first" { offer = true }
+        }
+        .onChange(of: mode) { offer = false }
         .onChange(of: location.place?.id) { invalidate(); start = location.place }
         .onChange(of: objective) { invalidate() }
         .onChange(of: first) { invalidate() }
@@ -135,6 +150,9 @@ struct Dashboard: View {
             if !windows.isEmpty {
                 Text("Arrival windows use elapsed time, including waits, for up to 15 stops. Departure is assumed at calculation completion.")
             }
+            Picker("After trip edits", selection: $mode) {
+                ForEach(["Ask first", "Automatic", "Off"], id: \.self) { Text($0) }
+            }
             DisclosureGroup("Fuel preferences") {
                 LabeledContent("Miles per gallon") {
                     TextField("MPG", value: $mpg, format: .number).keyboardType(.decimalPad)
@@ -156,6 +174,7 @@ struct Dashboard: View {
     }
 
     private func invalidate() {
+        offer = false
         task?.cancel()
         roads.cancel()
         task = nil
@@ -194,6 +213,7 @@ struct Dashboard: View {
                              lockFirst: keepFirst, lockLast: keepLast, windows: constraints)
                 }.value
                 try Task.checkCancellation()
+                previousPlan = true
                 plan = result
                 status = nil
             } catch {
