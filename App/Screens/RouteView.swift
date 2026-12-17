@@ -1,0 +1,260 @@
+import MapKit
+import RouteCore
+import SwiftUI
+
+/// "Optimized Route": map, timeline and Apple Maps handoff. No ads on this screen.
+struct RouteView: View {
+    @Environment(TripStore.self) private var trip
+    @AppStorage(AppSettings.mpgKey) private var mpg = 0.0
+    @AppStorage(AppSettings.priceKey) private var price = 0.0
+    @AppStorage(AppSettings.tripsKey) private var savedData = Data()
+    @State private var showEditor = false
+    @State private var showComparison = false
+    @State private var saved = false
+
+    private var fuel: FuelSettings { FuelSettings(mpg: mpg, price: price) }
+
+    var body: some View {
+        Group {
+            if let plan = trip.plan {
+                planned(plan)
+            } else {
+                needsUpdate
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Optimized Route")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button("Edit") { showEditor = true }
+        }
+        .sheet(isPresented: $showEditor) {
+            NavigationStack {
+                TripEditor()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showEditor = false }
+                        }
+                    }
+            }
+        }
+        .navigationDestination(isPresented: $showComparison) { ComparisonView() }
+    }
+
+    private func planned(_ plan: Plan) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                RouteMap()
+                    .frame(height: 300)
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your Optimized Trip")
+                            .font(.title2.bold())
+                        Text(summary(plan))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if plan.approximate {
+                            Text("Large trip: best order found quickly, not guaranteed shortest.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if trip.replanOffer { ReplanBanner() }
+                    timeline
+                    savingsButton(plan)
+                    HStack {
+                        Text("Tap a stop for directions to it.")
+                        Spacer()
+                        Button(saved ? "Saved" : "Save Trip", systemImage: saved ? "checkmark" : "square.and.arrow.down") {
+                            savedData = SavedTrip.encode([trip.snapshot()] + SavedTrip.load(savedData))
+                            saved = true
+                        }
+                        .disabled(saved)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+                .padding(20)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                trip.timeline.first?.place.openInMaps()
+            } label: {
+                Label("Start Navigation", systemImage: "location.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
+            .controlSize(.large)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(.bar)
+            .accessibilityHint("Opens driving directions to your first stop in Apple Maps")
+        }
+    }
+
+    private var timeline: some View {
+        VStack(spacing: 0) {
+            if let start = trip.start {
+                TimelineRow(badge: .start, title: "Start: " + start.name, detail: nil,
+                            time: Format.time(trip.departure)) { start.openInMaps() }
+                Divider().padding(.leading, 56)
+            }
+            ForEach(trip.timeline) { row in
+                TimelineRow(badge: row.number.map { .number($0) } ?? .end,
+                            title: row.number == nil ? "End: " + row.place.name : row.place.name,
+                            detail: Format.duration(row.leg.seconds) + " · " + Format.miles(row.leg.miles),
+                            time: Format.time(row.arrival)) { row.place.openInMaps() }
+                if row.id != trip.timeline.last?.id {
+                    Divider().padding(.leading, 56)
+                }
+            }
+        }
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder private func savingsButton(_ plan: Plan) -> some View {
+        Button { showComparison = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "leaf.fill")
+                    .foregroundStyle(.green)
+                if let original = plan.original, original.seconds - plan.estimate.seconds >= 60 {
+                    Text("Saves \(Format.duration(original.seconds - plan.estimate.seconds)) vs. your order")
+                } else {
+                    Text("Compare with your order")
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(16)
+            .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func summary(_ plan: Plan) -> String {
+        var parts = [Format.stops(trip.stops.count), Format.miles(plan.estimate.miles), Format.duration(plan.estimate.seconds)]
+        if let cost = fuel.cost(plan.estimate) { parts.append("est. " + Format.money(cost)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var needsUpdate: some View {
+        ContentUnavailableView {
+            Label("Route Needs Updating", systemImage: "arrow.triangle.2.circlepath")
+        } description: {
+            Text(trip.status ?? trip.progress ?? trip.missing ?? "Your trip changed since the last route.")
+        } actions: {
+            Button(trip.isCalculating ? "Cancel" : "Optimize Route") {
+                if trip.isCalculating { trip.cancel() } else { trip.calculate() }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!trip.canPlan && !trip.isCalculating)
+        }
+    }
+}
+
+private struct TimelineRow: View {
+    enum Badge { case start, number(Int), end }
+
+    let badge: Badge
+    let title: String
+    let detail: String?
+    let time: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                badgeView
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    if let detail {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(time)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens directions in Apple Maps")
+    }
+
+    @ViewBuilder private var badgeView: some View {
+        switch badge {
+        case .start:
+            Image(systemName: "house.fill").font(.title3).foregroundStyle(.secondary)
+        case .number(let value):
+            Text("\(value)")
+                .font(.subheadline.bold())
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.accentColor))
+                .accessibilityLabel("Stop \(value)")
+        case .end:
+            Image(systemName: "flag.checkered").font(.title3).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Numbered pins and drive lines for the planned order.
+struct RouteMap: View {
+    @Environment(TripStore.self) private var trip
+
+    var body: some View {
+        Map(initialPosition: .automatic) {
+            ForEach(Array(trip.routeLines.enumerated()), id: \.offset) { item in
+                MapPolyline(item.element)
+                    .stroke(Color.accentColor, lineWidth: 5)
+            }
+            if let start = trip.start {
+                Annotation("Start", coordinate: start.coordinate) {
+                    Image(systemName: "house.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.accentColor))
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                }
+            }
+            ForEach(trip.timeline) { row in
+                Annotation(row.place.name, coordinate: row.place.coordinate) {
+                    Group {
+                        if let number = row.number {
+                            Text("\(number)").font(.subheadline.bold())
+                        } else {
+                            Image(systemName: "flag.checkered").font(.caption.bold())
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.accentColor))
+                    .overlay(Circle().stroke(.white, lineWidth: 2))
+                }
+            }
+        }
+        .mapControls { MapCompass() }
+        .id(trip.timeline.map(\.id))
+        .accessibilityLabel("Map of the optimized route")
+    }
+}

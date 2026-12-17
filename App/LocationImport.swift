@@ -1,52 +1,76 @@
 import EventKit
 import SwiftUI
 
+/// Reads locations from today's events or incomplete reminders, only after the user asks.
 struct LocationImport: View {
+    enum Source {
+        case calendar, reminders
+
+        var title: String { self == .calendar ? "Today’s Calendar" : "Reminders" }
+    }
+
+    let source: Source
     @Binding var query: String
     @State private var store = EKEventStore()
     @State private var locations: [String] = []
-    @State private var message = "Read today’s event locations or incomplete reminder locations. Choose an address to review before searching."
-    @State private var busy = false
+    @State private var message = "Checking for locations…"
+    @State private var loaded = false
 
     var body: some View {
-        DisclosureGroup("Calendar and Reminders") {
-            Text(message).font(.footnote)
-            Button("Today’s calendar locations") { load(calendar: true) }.disabled(busy)
-            Button("Reminder locations") { load(calendar: false) }.disabled(busy)
-            ForEach(locations, id: \.self) { address in
-                Button(address) { query = address; locations = [] }
+        Section {
+            if locations.isEmpty {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
             }
+            ForEach(locations, id: \.self) { address in
+                Button {
+                    query = address
+                    locations = []
+                    message = "Tap Search to find this location."
+                } label: {
+                    Label(address, systemImage: source == .calendar ? "calendar" : "list.bullet")
+                }
+            }
+        } header: {
+            Text(source.title)
+        } footer: {
+            Text("Choose a location to review it before searching.")
+        }
+        .task {
+            guard !loaded else { return }
+            loaded = true
+            await load()
         }
     }
 
-    private func load(calendar: Bool) {
-        busy = true
-        locations = []
-        Task { @MainActor in
-            defer { busy = false }
-            message = "Allow access or enter a place manually."
-            do {
-                let values: [String]
-                if calendar {
-                    guard try await store.requestFullAccessToEvents() else { return }
-                    let today = Calendar.current.startOfDay(for: Date())
-                    guard let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) else { return }
-                    let predicate = store.predicateForEvents(withStart: today, end: tomorrow, calendars: nil)
-                    values = store.events(matching: predicate).compactMap { $0.location }
-                } else {
-                    guard try await store.requestFullAccessToReminders() else { return }
-                    let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
-                    values = await withCheckedContinuation { continuation in
-                        store.fetchReminders(matching: predicate) { reminders in
-                            continuation.resume(returning: (reminders ?? []).compactMap { $0.location })
-                        }
+    private func load() async {
+        do {
+            let values: [String]
+            switch source {
+            case .calendar:
+                guard try await store.requestFullAccessToEvents() else {
+                    message = "Calendar access is off. Allow it in Settings or type a place."
+                    return
+                }
+                let today = Calendar.current.startOfDay(for: Date())
+                guard let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) else { return }
+                let predicate = store.predicateForEvents(withStart: today, end: tomorrow, calendars: nil)
+                values = store.events(matching: predicate).compactMap { $0.location }
+            case .reminders:
+                guard try await store.requestFullAccessToReminders() else {
+                    message = "Reminders access is off. Allow it in Settings or type a place."
+                    return
+                }
+                let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
+                values = await withCheckedContinuation { continuation in
+                    store.fetchReminders(matching: predicate) { reminders in
+                        continuation.resume(returning: (reminders ?? []).compactMap { $0.location })
                     }
                 }
-                locations = Array(Set(values.filter { !$0.isEmpty && !$0.contains("://") })).sorted()
-                message = locations.isEmpty ? "No locations found." : "Choose a location to review."
-            } catch {
-                message = "Access unavailable. Type a location instead."
             }
+            locations = Array(Set(values.filter { !$0.isEmpty && !$0.contains("://") })).sorted()
+            message = locations.isEmpty ? "No locations found. Type a place instead." : ""
+        } catch {
+            message = "Access unavailable. Type a place instead."
         }
     }
 }

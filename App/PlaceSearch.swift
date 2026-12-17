@@ -1,91 +1,108 @@
 import MapKit
 import SwiftUI
 
+/// Find a place by voice, typing, Calendar or Reminders. Nothing is added until the user picks a result.
 struct PlaceSearch: View {
     let title: String
+    var autoVoice = false
+    var importSource: LocationImport.Source?
+    var initialQuery = ""
     let select: (Place) -> Void
+
     @StateObject private var voice = VoiceInput()
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("learn") private var learn = false
-    @AppStorage("recentQueries") private var recent = Data()
-    private var suggestions: [String] {
-        (try? JSONDecoder().decode([String].self, from: recent)) ?? []
-    }
-    @AppStorage("preferredStore") private var preferredStore = ""
+    @AppStorage(AppSettings.learnKey) private var learn = false
+    @AppStorage(AppSettings.recentKey) private var recent = Data()
+    @AppStorage(AppSettings.storeKey) private var preferredStore = ""
     @State private var query = ""
     @State private var results: [Place] = []
-    @State private var status = "Enter a name or address and tap Search."
+    @State private var status = "Type a store, place or address, then tap Search."
     @State private var searchQuery = ""
     @State private var search: MKLocalSearch?
+    @State private var started = false
+
+    private var isStop: Bool { title == "Add Stop" }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Button(voice.active ? "Stop listening" : "Speak destination",
-                           systemImage: voice.active ? "stop.circle.fill" : "mic.circle.fill") {
-                        if voice.active { voice.stop() } else { voice.begin() }
-                    }
-                    .font(.title3.bold())
-                    .buttonStyle(.borderedProminent)
-                    if let message = voice.message { Text(message).font(.caption) }
-                    if !voice.active && !query.isEmpty {
-                        Button("Search for " + query) { runSearch() }
-                    }
-                }
-                if title == "Add stop" {
-                    LocationImport(query: $query)
-                    DisclosureGroup("Routine suggestions") {
-                        Toggle("Learn on this device", isOn: $learn)
-                            .onChange(of: learn) { if !learn { recent = Data() } }
-                        Text("Suggest repeated stop searches from the last 20 confirmed stops. Turning this off deletes them.").font(.footnote)
-                        if learn {
-                            ForEach(suggestions.reduce(into: [String]()) { list, name in
-                                if !list.contains(name) && suggestions.filter({ $0 == name }).count > 1 {
-                                    list.append(name)
-                                }
-                            }, id: \.self) { name in
-                                Button(name) { query = name }
-                            }
-                            Button("Delete routine data", role: .destructive) { recent = Data() }
-                        }
-                    }
-                    Section("Preferred store") {
-                        if !preferredStore.isEmpty {
-                            Button("Search for " + preferredStore) {
-                                query = preferredStore
-                                Task { @MainActor in
-                                    await Task.yield()
-                                    runSearch()
-                                }
-                            }
-                            Button("Forget store", role: .destructive) { preferredStore = "" }
-                        }
-                        if !results.isEmpty {
-                            Button("Remember this search on this device") { preferredStore = query }
-                        }
-                        Text("Choose a result to confirm, or search for alternatives.").font(.caption)
-                    }
-                }
-                if results.isEmpty { Text(status).foregroundStyle(.secondary) }
-                ForEach(results) { place in
                     Button {
-                        if learn && title == "Add stop" {
-                            recent = (try? JSONEncoder().encode(Array(([query] + suggestions).prefix(20)))) ?? Data()
-                        }
-                        select(place)
-                        dismiss()
+                        if voice.active { voice.stop() } else { voice.begin() }
                     } label: {
-                        VStack(alignment: .leading) {
-                            Text(place.name)
-                            Text(place.item.placemark.title ?? "").font(.caption).foregroundStyle(.secondary)
+                        Label(voice.active ? "Stop Listening" : "Speak a Place",
+                              systemImage: voice.active ? "stop.circle.fill" : "mic.circle.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    if let message = voice.message {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !voice.active && !query.isEmpty && searchQuery != query {
+                        Button("Search for “\(query)”", systemImage: "magnifyingglass") { runSearch() }
+                    }
+                }
+
+                if let importSource {
+                    LocationImport(source: importSource, query: $query)
+                }
+
+                if isStop && results.isEmpty && query.isEmpty {
+                    let suggestions = ([preferredStore] + (learn ? Routines.repeated(recent) : []))
+                        .filter { !$0.isEmpty }
+                    if !suggestions.isEmpty {
+                        Section("Suggestions") {
+                            ForEach(Array(Set(suggestions)).sorted(), id: \.self) { name in
+                                Button {
+                                    query = name
+                                    Task { @MainActor in
+                                        await Task.yield()
+                                        runSearch()
+                                    }
+                                } label: {
+                                    Label(name, systemImage: name == preferredStore ? "star" : "clock.arrow.circlepath")
+                                }
+                            }
                         }
+                    }
+                }
+
+                Section {
+                    if results.isEmpty {
+                        Text(status).foregroundStyle(.secondary)
+                    }
+                    ForEach(results) { place in
+                        Button {
+                            if learn && isStop {
+                                recent = Routines.record(searchQuery, in: recent)
+                            }
+                            select(place)
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(place.name).foregroundStyle(.primary)
+                                Text(place.address).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityHint("Adds this location")
+                    }
+                } header: {
+                    if !results.isEmpty { Text("Choose the right location") }
+                } footer: {
+                    if isStop && !results.isEmpty && searchQuery != preferredStore {
+                        Button("Remember This Search as My Preferred Store") { preferredStore = searchQuery }
+                            .font(.footnote)
                     }
                 }
             }
             .navigationTitle(title)
-            .searchable(text: $query, prompt: "Store, place or address")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Store, place or address")
             .onSubmit(of: .search) { runSearch() }
             .onChange(of: query) {
                 guard searchQuery != query || search == nil else { return }
@@ -94,11 +111,27 @@ struct PlaceSearch: View {
                 results = []
                 status = "Tap Search to find matching places."
             }
-            .toolbar { Button("Cancel") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
             .onChange(of: voice.transcript) {
                 if !voice.transcript.isEmpty { query = voice.transcript }
             }
             .onChange(of: phase) { if phase == .background { voice.stop() } }
+            .onAppear {
+                guard !started else { return }
+                started = true
+                if autoVoice { voice.begin() }
+                if !initialQuery.isEmpty {
+                    query = initialQuery
+                    Task { @MainActor in
+                        await Task.yield()
+                        runSearch()
+                    }
+                }
+            }
             .onDisappear { search?.cancel(); voice.stop() }
         }
     }
