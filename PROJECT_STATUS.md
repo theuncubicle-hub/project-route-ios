@@ -63,9 +63,17 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - TestFlight uploads of the ads build failed twice at export: Apple rejected the unsigned `GoogleMobileAds` and `UserMessagingPlatform` frameworks inside the archive ("Invalid Signature"). `Scripts/testflight.sh` now prints the stage and redacted Xcode error lines, and ad-hoc signs embedded frameworks and the app before the cloud-signed export (same approach as the ORBIT repo). Run 50105388554 was never started (GitHub macOS capacity); [run 50108642812](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50108642812) was queued when the session ended. Check its result first.
 - App Store Connect signed the owner out mid-session. Builds 7.1 and the ads build are **not yet added** to Owner Testing or Family, and the App Store Connect app name is still "Uncubicle Route Planner".
 
+### 2026-12-17, afternoon (Claude)
+
+- The signing fix worked: [TestFlight build 13.1](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50113901245) (Stopsy + ads) uploaded. Earlier runs 50105388554 and 50108642812 never started because GitHub had no free macOS runners.
+- Build 7.1 is in Owner Testing. Family can't take 7.1 or 13.1 until Beta App Review finishes 6.1, because Apple allows one build of a version in review at a time.
+- App Store Connect: "Stopsy" alone is reserved by another developer, so the listing name is **Stopsy: Errand Route Planner**, subtitle "Plan every stop. Save time.", primary category Navigation. The Home Screen name stays Stopsy.
+- The Uncubicle Labs site (theuncubicle-hub.github.io) now lists Stopsy with its privacy link.
+- App Privacy label not filled yet. Google's data-disclosure page lists coarse location, device ID, advertising data, product interaction, crash data and performance data, but not linked-to-user or tracking. Read the `PrivacyInfo.xcprivacy` files inside the GoogleMobileAds and UMP packages on a macOS runner before answering.
+
 ### Next steps
 
-1. Confirm run 50108642812 uploaded; if not, read its redacted error lines. Owner signs back in to App Store Connect, then add build 7.1 and the ads build to Owner Testing and Family (owner approved Family for both).
-2. Owner chose the name **Stopsy** (display name, in-app title and policy pages updated on `ads-home-banner`) and **no ATT prompt**. Still to do: rename the App Store Connect record and AdMob app to Stopsy (needs owner sign-in to App Store Connect), and update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
+1. Add 13.1 to Owner Testing once processed. When 6.1 clears Beta App Review, add 13.1 to Family (owner approved).
+2. Name **Stopsy** and **no ATT prompt** are done everywhere (App Store Connect listing name is "Stopsy: Errand Route Planner"). Still to do: update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
 2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
 3. Device checklist in VALIDATION.md.
