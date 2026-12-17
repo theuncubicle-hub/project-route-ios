@@ -12,9 +12,24 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: bash Scripts/select-xcode.sh
       - run: swift test
       - run: brew install xcodegen
       - run: xcodegen generate
       - run: xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Validate unsigned device archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/Unsigned.xcarchive"
+          xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
+          app="$archive/Products/Applications/ProjectRoute.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.theuncubicle.projectroute
+          test -f "$app/Assets.car"
+          test -f "$app/PrivacyInfo.xcprivacy"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          for key in CFBundleIcons CFBundleVersion CFBundleShortVersionString NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSLocationWhenInUseUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
+            plutil -extract "$key" xml1 -o /dev/null "$app/Info.plist"
+          done
       - run: xcodegen generate --spec commerce.yml
       - run: xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
