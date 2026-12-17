@@ -1,0 +1,50 @@
+name: Simulator screenshots
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash Scripts/select-xcode.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build for simulator
+        run: |
+          xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
+      - name: Capture screens
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/ProjectRoute.app"
+          device=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device"
+          xcrun simctl install "$device" "$app"
+          mkdir -p shots
+          for mode in light dark; do
+            xcrun simctl ui "$device" appearance "$mode"
+            for screen in home route comparison; do
+              xcrun simctl terminate "$device" com.theuncubicle.projectroute || true
+              xcrun simctl launch "$device" com.theuncubicle.projectroute -demoScreen "$screen"
+              if [ "$screen" = home ]; then sleep 8; else sleep 45; fi
+              xcrun simctl io "$device" screenshot "shots/$screen-$mode.png"
+            done
+          done
+      - name: Print small copies into the log
+        run: |
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 800 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "BEGIN_SHOT $(basename "${f%.png}")"
+            base64 -b 76 -i "${f%.png}.jpg"
+            echo "END_SHOT"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots
+          retention-days: 3
