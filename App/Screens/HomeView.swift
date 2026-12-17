@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var showEditor = false
     @State private var showRoute = false
     @State private var waitingForPlan = false
+    @State private var choosing: Endpoint?
 
     var body: some View {
         ScrollView {
@@ -37,7 +38,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Upcoming Trip")
                         .font(.title3.bold())
-                    UpcomingCard { showEditor = true }
+                    TripCard(choosing: $choosing) { showEditor = true }
                     if trip.replanOffer {
                         ReplanBanner()
                     }
@@ -64,9 +65,23 @@ struct HomeView: View {
         .navigationDestination(isPresented: $showEditor) { TripEditor() }
         .navigationDestination(isPresented: $showRoute) { RouteView() }
         .sheet(item: $adding) { source in
-            PlaceSearch(title: "Add Stop", autoVoice: source == .voice, importSource: importSource(source)) { place in
+            PlaceSearch(title: "Add Stop", autoVoice: source == .voice, importSource: importSource(source),
+                        initialQuery: demoQuery, near: trip.start?.coordinate) { place in
                 trip.addStop(place)
             }
+        }
+        .endpointPicker($choosing)
+        .alert("Couldn't Build Your Route", isPresented: Binding(
+            get: { trip.failure != nil && !showRoute },
+            set: { if !$0 { trip.failure = nil } }
+        )) {
+            Button("Try Again") {
+                waitingForPlan = true
+                trip.calculate()
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(trip.failure ?? "")
         }
         .onChange(of: trip.plan != nil) { _, ready in
             if ready && waitingForPlan { showRoute = true }
@@ -75,6 +90,8 @@ struct HomeView: View {
         #if DEBUG
         .task {
             DemoTrip.seed(trip)
+            if DemoTrip.screen == "editor" { showEditor = true; return }
+            if DemoTrip.screen == "search" { adding = .manual; return }
             if let screen = DemoTrip.screen, screen != "home", trip.plan == nil {
                 waitingForPlan = true
                 trip.calculate()
@@ -90,16 +107,20 @@ struct HomeView: View {
         Button {
             if trip.isCalculating {
                 trip.cancel()
-            } else if trip.canPlan {
+            } else if let step = trip.nextStep {
+                switch step {
+                case .start: choosing = .start
+                case .stops: adding = .manual
+                case .end: choosing = .end
+                }
+            } else {
                 waitingForPlan = true
                 trip.calculate()
-            } else {
-                showEditor = true
             }
         } label: {
             HStack(spacing: 8) {
                 if trip.isCalculating { ProgressView().tint(.white) }
-                Text(trip.isCalculating ? "Cancel" : "Optimize Route")
+                Text(trip.isCalculating ? "Cancel" : (trip.nextStep?.action ?? "Optimize Route"))
                     .font(.headline)
             }
             .frame(maxWidth: .infinity)
@@ -108,7 +129,15 @@ struct HomeView: View {
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.roundedRectangle(radius: 14))
         .controlSize(.large)
-        .accessibilityHint(trip.canPlan ? "Finds the best order for your stops" : (trip.missing ?? ""))
+        .accessibilityHint(trip.canPlan ? "Finds the best order for your stops" : "Next step to set up your trip")
+    }
+
+    private var demoQuery: String {
+        #if DEBUG
+        DemoTrip.query
+        #else
+        ""
+        #endif
     }
 
     private func importSource(_ source: AddSource) -> LocationImport.Source? {
@@ -172,34 +201,51 @@ private struct ActionTile: View {
     }
 }
 
-private struct UpcomingCard: View {
+/// Trip setup at a glance: Start, Stops and End, each with a check or "Not set".
+private struct TripCard: View {
     @Environment(TripStore.self) private var trip
-    let action: () -> Void
+    @Binding var choosing: Endpoint?
+    let editStops: () -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            row(title: "Start", value: trip.startLabel, done: trip.start != nil) { choosing = .start }
+            Divider().padding(.leading, 52)
+            row(title: "Stops",
+                value: trip.stops.isEmpty ? "None yet" : Format.stops(trip.stops.count),
+                done: !trip.stops.isEmpty, action: editStops)
+            Divider().padding(.leading, 52)
+            row(title: "End", value: trip.endValue, done: trip.endChosen) { choosing = .end }
+        }
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func row(title: String, value: String, done: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(trip.stops.isEmpty ? "No stops yet" : Format.stops(trip.stops.count) + " · " + trip.endLabel)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text(trip.start.map { "From " + $0.name } ?? "Tap to choose a start and end")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(done ? Color.green : Color.secondary)
+                    .frame(width: 26)
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(value)
+                    .font(.subheadline)
+                    .foregroundStyle(done ? .secondary : Color.accentColor)
+                    .lineLimit(1)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Edit start, stops and end")
+        .accessibilityLabel("\(title): \(value)")
+        .accessibilityValue(done ? "Done" : "Not set")
     }
 }
 

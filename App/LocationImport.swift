@@ -10,7 +10,8 @@ struct LocationImport: View {
     }
 
     let source: Source
-    @Binding var query: String
+    /// Searches for the chosen location so the user can confirm the right match.
+    let choose: (String) -> Void
     @State private var store = EKEventStore()
     @State private var locations: [String] = []
     @State private var message = "Checking for locations…"
@@ -23,9 +24,7 @@ struct LocationImport: View {
             }
             ForEach(locations, id: \.self) { address in
                 Button {
-                    query = address
-                    locations = []
-                    message = "Tap Search to find this location."
+                    choose(address)
                 } label: {
                     Label(address, systemImage: source == .calendar ? "calendar" : "list.bullet")
                 }
@@ -33,7 +32,7 @@ struct LocationImport: View {
         } header: {
             Text(source.title)
         } footer: {
-            Text("Choose a location to review it before searching.")
+            Text("Choose one to search for it. You pick the exact match before it's added.")
         }
         .task {
             guard !loaded else { return }

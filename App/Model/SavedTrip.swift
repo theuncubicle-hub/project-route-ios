@@ -48,3 +48,24 @@ extension Place {
 
     var isCurrentLocation: Bool { item.name == "Current location" }
 }
+
+/// Home, Work and recently chosen places, kept on this device.
+enum PlaceBook {
+    static func place(_ data: Data) -> SavedPlace? {
+        try? JSONDecoder().decode(SavedPlace.self, from: data)
+    }
+
+    static func encode(_ place: SavedPlace?) -> Data {
+        place.flatMap { try? JSONEncoder().encode($0) } ?? Data()
+    }
+
+    static func recents(_ data: Data) -> [SavedPlace] {
+        (try? JSONDecoder().decode([SavedPlace].self, from: data)) ?? []
+    }
+
+    /// Most recent first, no duplicates, at most 15.
+    static func adding(_ place: SavedPlace, to data: Data) -> Data {
+        let others = recents(data).filter { $0.name != place.name || abs($0.latitude - place.latitude) > 0.0005 || abs($0.longitude - place.longitude) > 0.0005 }
+        return (try? JSONEncoder().encode(Array(([place] + others).prefix(15)))) ?? Data()
+    }
+}

@@ -6,15 +6,25 @@ final class StartLocation: NSObject, ObservableObject, @preconcurrency CLLocatio
     @Published var place: Place?
     @Published var message: String?
     private var waiting = false
+    private var timeout: Task<Void, Never>?
 
     func request() {
         waiting = true
         message = "Finding your location…"
         manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         checkAccess()
+        timeout?.cancel()
+        timeout = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, waiting else { return }
+            cancel()
+            message = "Couldn't find your location. Choose a start address instead."
+        }
     }
 
     func cancel() {
+        timeout?.cancel()
         waiting = false
         manager.stopUpdatingLocation()
         message = nil
@@ -25,8 +35,8 @@ final class StartLocation: NSObject, ObservableObject, @preconcurrency CLLocatio
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
         default:
-            waiting = false
-            message = "Location unavailable. Choose a start address."
+            cancel()
+            message = "Location access is off for Project Route. Turn it on in Settings, or choose a start address."
         }
     }
 
@@ -44,7 +54,12 @@ final class StartLocation: NSObject, ObservableObject, @preconcurrency CLLocatio
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard waiting else { return }
+        // The first fix is often not ready yet; keep waiting until the timeout.
+        if (error as? CLError)?.code == .locationUnknown {
+            manager.requestLocation()
+            return
+        }
         cancel()
-        message = "Location unavailable. Choose a start address."
+        message = "Couldn't find your location. Choose a start address instead."
     }
 }

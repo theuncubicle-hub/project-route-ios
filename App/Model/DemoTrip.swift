@@ -18,7 +18,12 @@ enum DemoTrip {
         trip.addStop(place("Home Depot", 38.8730, -104.7180))
         trip.addStop(place("Walmart", 38.8945, -104.7595))
         trip.addStop(place("Gas Station", 38.8580, -104.8000))
-        trip.setEnd(.custom, place: place("City Hall", 38.8339, -104.8214))
+        trip.setEnd(.start)
+        if screen == "editor", let pinned = trip.stops.first(where: { $0.name == "Walmart" }) {
+            trip.goLast(pinned)
+        }
     }
+
+    static var query: String { screen == "search" ? "Walmart" : "" }
 }
 #endif
