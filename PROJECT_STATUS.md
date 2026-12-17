@@ -43,8 +43,23 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - Simulator screenshots ([run 50002376287](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50002376287)) matched the mockup in light and dark. Fixed the end pin covering the start pin on round trips. [PR #2](https://github.com/theuncubicle-hub/project-route-ios/pull/2) merged after [CI](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50004836529) passed.
 - [TestFlight 6.1](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50005346739) uploaded (external allowed). No compliance prompt. Added to Owner Testing (Testing) and Family (Waiting for Beta App Review). Beta review notes and What to Test updated for the new screens.
 
+### 2026-12-17, later (Claude)
+
+- Owner feedback on build 4.1 (12 TestFlight screenshot notes) fixed in [PR #3](https://github.com/theuncubicle-hub/project-route-ios/pull/3), uploaded as [TestFlight build 7.1](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50085346683) (the owner calls it "6.2"):
+  - Search (`App/PlaceSearch.swift`): `MKLocalSearchCompleter` suggestions while typing, recent places (`PlaceBook`), results sorted nearest first with distance, search field and mic pinned at the top, no fake placeholder rows.
+  - Start and End share one pop-up (`App/Screens/EndpointPicker.swift`): Current Location (start only), Home, Work (saved once in Settings), search, plus "Back to my start" for the end.
+  - Stops (`App/StopOptions.swift` `StopRow`): tap for Go Here First / Go Here Last / Let App Decide / Arrive By / Cold or Frozen Items / Remove. First/Last tags replaced the keep-first/last switches. Manual drag reorder clears pins.
+  - Home trip card is a Start / Stops / End checklist. The main button names the next missing step. Route failures show an alert with Try Again (`TripStore.failure`).
+  - Start Navigation opens Apple Maps with every stop via `https://maps.apple.com/directions?...&waypoint=...` (iOS 18.4+), else first stop.
+  - `StartLocation` keeps waiting through `locationUnknown` with a 20 s timeout and explains failures.
+- Privacy policy and support page in `docs/`, served by GitHub Pages from main /docs: https://theuncubicle-hub.github.io/project-route-ios/privacy.html. Business name matches the owner's site (Uncubicle Labs). `app-ads.txt` already exists at https://theuncubicle-hub.github.io/app-ads.txt for the same AdMob publisher.
+- AdMob: EU consent message ("Route Planner EU consent", Do not consent button on) and US states message ("Route Planner US states") published for Uncubicle Route Planner with the privacy URL. IDFA explainer not created (no ATT for now).
+- Ads in the app (branch `ads-home-banner`): GoogleMobileAds 12.14.0 (+ UMP 3.x) in `project.yml`, `Config/Info.plist` with the real AdMob app ID and Google's SKAdNetwork ID, `App/Ads.swift` (`AdsController` consent at every launch, `HomeBanner` 320x50 on Home only), Privacy Choices button in Settings when required. Debug builds use Google's sample banner unit. No ATT prompt.
+- App name research: no App Store app and no USPTO record found for "TidyRoute" or "Errandry". The only USPTO hit for "Stopsy" is a dead 1988 furniture-display mark (class 20). Crowded or taken: Errandly, Loop, NextStop, Stoptimizer, Route Wise, LoopWise. This is not legal clearance.
+
 ### Next steps
 
-1. When Beta App Review approves 6.1, Aaron and Curtis get the invite automatically. Collect feedback.
+1. Owner signs back in to App Store Connect, then add builds 7.1 and the ads build to Owner Testing and Family (Family got 6.1 via Beta App Review).
+2. Owner picks the app name and whether to ask for tracking permission (ATT). Then update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
 2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
 3. Device checklist in VALIDATION.md.
