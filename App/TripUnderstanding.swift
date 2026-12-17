@@ -8,9 +8,20 @@ import FoundationModels
 /// Uses Apple's on-device model when available (nothing leaves the iPhone), otherwise the
 /// deterministic `SpokenTrip` parser. The result is always shown to the user to confirm.
 enum TripUnderstanding {
+    /// How exact a spoken place is.
+    enum Kind {
+        /// One particular place ("Rocky Mountain Classical Academy", "12 Main St").
+        case specific
+        /// Any business of a type ("coffee"): the route picks the best one.
+        case anyOfType
+        /// Not known yet: decided by the map search (a chain with many nearby locations becomes flexible).
+        case unknown
+    }
+
     struct Result {
         var trip: SpokenTrip
         var errands: [String]
+        var kinds: [Kind]
         var usedAppleIntelligence: Bool
     }
 
@@ -31,7 +42,9 @@ enum TripUnderstanding {
         }
         #endif
         let trip = SpokenTrip.parse(speech)
-        return Result(trip: trip, errands: Array(repeating: "", count: trip.stops.count), usedAppleIntelligence: false)
+        let kinds: [Kind] = trip.stops.map { PlaceLookup.isCategory($0) ? .anyOfType : .unknown }
+        return Result(trip: trip, errands: Array(repeating: "", count: trip.stops.count), kinds: kinds,
+                      usedAppleIntelligence: false)
     }
 
     #if canImport(FoundationModels)
@@ -40,8 +53,11 @@ enum TripUnderstanding {
         let session = LanguageModelSession(instructions: """
             You turn what a driver says into a list of places for a route planner.
             List each distinct place they need to drive to, using the business name or street address exactly as they said it.
+            If they need a kind of business without naming one (for example "grab a coffee" with no shop named), add a stop whose place is that kind, like "coffee shop", with kind anyOfType.
+            Use kind specific for one particular place (a school, a person's house, an address), and brand for a chain where any location will do (Starbucks, Hobby Lobby, UPS Store).
             Do not include errands in the place name, do not invent places, and do not add the driver's home unless they say to stop there.
             Add an order rule only when the order is required: they said then, first, before or after, or something is picked up at one place and dropped off or delivered at another.
+            Set backToBack to true when something picked up is delivered or dropped off at the other stop, so nothing should come between them.
             Rule indexes are zero-based positions in your stops list.
             """)
         let response = try await session.respond(to: speech, generating: HeardTrip.self)
@@ -50,7 +66,14 @@ enum TripUnderstanding {
         let rules = heard.orderRules.compactMap { rule -> SpokenTrip.Rule? in
             guard stops.indices.contains(rule.firstIndex), stops.indices.contains(rule.thenIndex),
                   rule.firstIndex != rule.thenIndex else { return nil }
-            return SpokenTrip.Rule(first: rule.firstIndex, then: rule.thenIndex)
+            return SpokenTrip.Rule(first: rule.firstIndex, then: rule.thenIndex, backToBack: rule.backToBack)
+        }
+        func kind(_ stop: HeardStop) -> Kind {
+            switch stop.kind {
+            case .specific: return .specific
+            case .anyOfType: return .anyOfType
+            case .brand: return .unknown
+            }
         }
         let keep = stops.indices.filter { !stops[$0].isEmpty }
         guard keep.count == stops.count else {
@@ -58,13 +81,14 @@ enum TripUnderstanding {
             let map = Dictionary(uniqueKeysWithValues: keep.enumerated().map { ($1, $0) })
             let trimmed = rules.compactMap { rule -> SpokenTrip.Rule? in
                 guard let a = map[rule.first], let b = map[rule.then] else { return nil }
-                return SpokenTrip.Rule(first: a, then: b)
+                return SpokenTrip.Rule(first: a, then: b, backToBack: rule.backToBack)
             }
             return Result(trip: SpokenTrip(stops: keep.map { stops[$0] }, rules: trimmed),
-                          errands: keep.map { heard.stops[$0].errand }, usedAppleIntelligence: true)
+                          errands: keep.map { heard.stops[$0].errand }, kinds: keep.map { kind(heard.stops[$0]) },
+                          usedAppleIntelligence: true)
         }
         return Result(trip: SpokenTrip(stops: stops, rules: Array(Set(rules))),
-                      errands: heard.stops.map(\.errand), usedAppleIntelligence: true)
+                      errands: heard.stops.map(\.errand), kinds: heard.stops.map(kind), usedAppleIntelligence: true)
     }
     #endif
 }
@@ -86,6 +110,16 @@ struct HeardStop {
     var place: String
     @Guide(description: "Short errand at this place, such as pick up coffee, or an empty string")
     var errand: String
+    @Guide(description: "specific for one particular place, brand for a chain where any location works, anyOfType for any business of a kind")
+    var kind: HeardKind
+}
+
+@available(iOS 26.0, *)
+@Generable
+enum HeardKind {
+    case specific
+    case brand
+    case anyOfType
 }
 
 @available(iOS 26.0, *)
@@ -95,5 +129,7 @@ struct HeardRule {
     var firstIndex: Int
     @Guide(description: "Index of the stop that must come after it")
     var thenIndex: Int
+    @Guide(description: "True when something picked up at the first stop is delivered at the second, so nothing else goes between")
+    var backToBack: Bool
 }
 #endif

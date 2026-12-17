@@ -61,7 +61,8 @@ struct TripEditor: View {
         }
         .endpointPicker($choosing)
         .sheet(isPresented: $addingStop) {
-            PlaceSearch(title: "Add Stop", near: trip.start?.coordinate) { trip.addStop($0) }
+            PlaceSearch(title: "Add Stop", near: trip.start?.coordinate,
+                        selectFlexible: { trip.addStop($0, flexible: $1) }) { trip.addStop($0) }
         }
     }
 }

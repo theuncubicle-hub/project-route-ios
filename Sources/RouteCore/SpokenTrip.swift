@@ -8,10 +8,13 @@ public struct SpokenTrip: Equatable {
     public struct Rule: Hashable {
         public let first: Int
         public let then: Int
+        /// Nothing else between them, e.g. something picked up and delivered at the next stop.
+        public let backToBack: Bool
 
-        public init(first: Int, then: Int) {
+        public init(first: Int, then: Int, backToBack: Bool = false) {
             self.first = first
             self.then = then
+            self.backToBack = backToBack
         }
     }
 
@@ -55,7 +58,10 @@ public struct SpokenTrip: Equatable {
             let lower = clause.lowercased()
             let isPickup = ["pick up", "pickup", "grab", "get "].contains { lower.contains($0) }
             let isDropOff = ["drop", "deliver", "bring", "give", "take it"].contains { lower.contains($0) }
-            guard let place = placeName(in: clause) else {
+            // "Grab a coffee" with no shop named becomes a stop for any coffee shop,
+            // unless it just continues the place named before it ("Dunkin', pick up a coffee").
+            let generic = isPickup && (lastPlace == nil || pendingLink == .then) ? category(in: lower) : nil
+            guard let place = placeName(in: clause) ?? generic else {
                 // An errand with no new place ("pick up a coffee") belongs to the previous stop.
                 if isPickup, let lastPlace { pickupAt = lastPlace }
                 return
@@ -77,7 +83,7 @@ public struct SpokenTrip: Equatable {
                 }
             }
             if isDropOff, let pickup = pickupAt, pickup != index {
-                rules.insert(Rule(first: pickup, then: index))
+                rules.insert(Rule(first: pickup, then: index, backToBack: true))
                 pickupAt = nil
             }
             if isPickup { pickupAt = index }
@@ -94,8 +100,30 @@ public struct SpokenTrip: Equatable {
             token.append(rest.removeFirst())
         }
         flush(.none)
-        let valid = rules.filter { $0.first != $0.then && stops.indices.contains($0.first) && stops.indices.contains($0.then) }
-        return SpokenTrip(stops: stops, rules: valid.sorted { ($0.first, $0.then) < ($1.first, $1.then) })
+        // One rule per pair; a pickup/drop-off link wins over a plain "then".
+        var merged: [[Int]: Rule] = [:]
+        for rule in rules where rule.first != rule.then && stops.indices.contains(rule.first) && stops.indices.contains(rule.then) {
+            let key = [rule.first, rule.then]
+            if merged[key] == nil || rule.backToBack { merged[key] = rule }
+        }
+        return SpokenTrip(stops: stops, rules: merged.values.sorted { ($0.first, $0.then) < ($1.first, $1.then) })
+    }
+
+    /// Spoken words for a kind of place, and what to search for. Any matching business can be used.
+    public static let kinds: [(words: [String], search: String)] = [
+        (["coffee", "coffees", "latte", "lattes", "espresso"], "coffee"),
+        (["donut", "donuts", "doughnut", "doughnuts"], "donuts"),
+        (["gas", "fuel"], "gas station"),
+        (["groceries", "grocery"], "grocery store"),
+        (["prescription", "prescriptions", "medicine"], "pharmacy"),
+        (["stamps"], "post office"),
+        (["cash"], "ATM"),
+    ]
+
+    /// The kind of place an errand needs ("grab a coffee" → "coffee"), if it names one.
+    public static func category(in text: String) -> String? {
+        let words = Set(text.lowercased().components(separatedBy: CharacterSet.letters.inverted))
+        return kinds.first { !words.isDisjoint(with: $0.words) }?.search
     }
 
     /// The place in a clause like "go to Dunkin Donuts pick up a coffee" or "drop it off to someone at Rocky Mountain Classical".

@@ -68,9 +68,29 @@ struct RouteView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    objectivePicker
                     if trip.replanOffer { ReplanBanner() }
-                    timeline
-                    savingsButton(plan)
+                    VStack(alignment: .leading, spacing: 16) {
+                        timeline
+                        savingsButton(plan)
+                    }
+                    .opacity(trip.isRefreshing ? 0.35 : 1)
+                    .allowsHitTesting(!trip.isRefreshing)
+                    .overlay(alignment: .top) {
+                        if trip.isRefreshing {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("Re-optimizing…")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(.top, 40)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.2), value: trip.isRefreshing)
                     HStack {
                         Text("Tap a stop for directions to just that stop.")
                         Spacer()
@@ -105,6 +125,24 @@ struct RouteView: View {
         }
     }
 
+    /// Time / Distance / Fuel, right on the route. Changing it re-optimizes in place.
+    @ViewBuilder private var objectivePicker: some View {
+        if trip.windows.isEmpty {
+            Picker("Optimize for", selection: Binding(get: { trip.objective }, set: { trip.switchObjective($0) })) {
+                Text("Time").tag(Plan.Objective.time)
+                Text("Distance").tag(Plan.Objective.distance)
+                Text("Fuel").tag(Plan.Objective.fuel)
+            }
+            .pickerStyle(.segmented)
+            .disabled(trip.isCalculating)
+            .accessibilityHint("Re-optimizes the route for fastest time, fewest miles or lowest fuel cost")
+        } else {
+            Text("Arrival times are set, so this route is planned for time.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var timeline: some View {
         VStack(spacing: 0) {
             if let start = trip.start {
@@ -115,7 +153,8 @@ struct RouteView: View {
             ForEach(trip.timeline) { row in
                 TimelineRow(badge: row.number.map { .number($0) } ?? .end,
                             title: row.number == nil ? "End: " + row.place.name : row.place.name,
-                            detail: Format.duration(row.leg.seconds) + " · " + Format.miles(row.leg.miles),
+                            detail: (trip.flexible[row.place.id] != nil ? "Best on your route · " : "")
+                                + Format.duration(row.leg.seconds) + " · " + Format.miles(row.leg.miles),
                             time: Format.time(row.arrival)) { row.place.openInMaps() }
                 if row.id != trip.timeline.last?.id {
                     Divider().padding(.leading, 56)

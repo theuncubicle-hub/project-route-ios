@@ -17,7 +17,7 @@ struct StopRow: View {
                 let others = trip.stops.filter { $0.id != place.id }
                 Menu {
                     ForEach(others) { other in
-                        Button(other.name) { trip.addRule(first: place, then: other) }
+                        Button(trip.displayName(other.id)) { trip.addRule(first: place, then: other) }
                             .disabled(trip.wouldConflict(first: place, then: other))
                     }
                 } label: {
@@ -25,7 +25,7 @@ struct StopRow: View {
                 }
                 Menu {
                     ForEach(others) { other in
-                        Button(other.name) { trip.addRule(first: other, then: place) }
+                        Button(trip.displayName(other.id)) { trip.addRule(first: other, then: place) }
                             .disabled(trip.wouldConflict(first: other, then: place))
                     }
                 } label: {
@@ -33,8 +33,13 @@ struct StopRow: View {
                 }
                 ForEach(trip.rules.filter { $0.first == place.id || $0.then == place.id }, id: \.self) { rule in
                     if let first = trip.stop(rule.first), let then = trip.stop(rule.then) {
-                        Button("Remove “\(first.name) before \(then.name)”", systemImage: "xmark.circle") {
-                            trip.removeRule(rule)
+                        Section("\(first.name) → \(then.name)") {
+                            if rule.backToBack {
+                                Button("Allow Stops in Between", systemImage: "arrow.down") { trip.toggleBackToBack(rule) }
+                            } else if trip.canLinkBackToBack(first: first, then: then) {
+                                Button("Make Back-to-Back", systemImage: "link") { trip.toggleBackToBack(rule) }
+                            }
+                            Button("Remove This Order", systemImage: "xmark.circle") { trip.removeRule(rule) }
                         }
                     }
                 }
@@ -48,6 +53,9 @@ struct StopRow: View {
                     Button("Go Here Last", systemImage: "flag.checkered") { trip.goLast(place) }
                 }
             }
+            if let option = trip.flexible[place.id] {
+                Button("Always Use This \(option.label)", systemImage: "mappin") { trip.lockLocation(place) }
+            }
             Button(trip.windows[place.id] == nil ? "Arrive By…" : "Change Arrival Time…", systemImage: "clock") {
                 editingArrival = true
             }
@@ -58,22 +66,30 @@ struct StopRow: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(place.name)
+                    Text(trip.flexible[place.id].map { "Any " + $0.label } ?? place.name)
                         .foregroundStyle(Color(.label))
-                    if !place.address.isEmpty {
+                    if trip.flexible[place.id] != nil {
+                        Label(trip.plan == nil ? "Best location on your route" : "Best on route: \(place.name)",
+                              systemImage: "sparkle.magnifyingglass")
+                            .font(.footnote)
+                            .foregroundStyle(Color(.secondaryLabel))
+                            .lineLimit(1)
+                    } else if !place.address.isEmpty {
                         Text(place.address)
                             .font(.footnote)
                             .foregroundStyle(Color(.secondaryLabel))
                             .lineLimit(1)
                     }
-                    ForEach(trip.mustPrecede(place)) { other in
-                        Label("Before \(other.name)", systemImage: "arrow.down")
+                    ForEach(trip.rules.filter { $0.first == place.id }, id: \.self) { rule in
+                        Label((rule.backToBack ? "Right before " : "Before ") + trip.displayName(rule.then),
+                              systemImage: rule.backToBack ? "link" : "arrow.down")
                             .font(.footnote)
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(1)
                     }
-                    ForEach(trip.mustFollow(place)) { other in
-                        Label("After \(other.name)", systemImage: "arrow.up")
+                    ForEach(trip.rules.filter { $0.then == place.id }, id: \.self) { rule in
+                        Label((rule.backToBack ? "Right after " : "After ") + trip.displayName(rule.first),
+                              systemImage: rule.backToBack ? "link" : "arrow.up")
                             .font(.footnote)
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(1)

@@ -25,6 +25,8 @@ struct VoiceTripSheet: View {
         var query: String
         var errand: String
         var place: Place?
+        /// Set when any of several locations will do; the route picks the best one.
+        var option: FlexibleStop?
         var keep = true
     }
 
@@ -32,6 +34,7 @@ struct VoiceTripSheet: View {
         let id = UUID()
         var first: UUID
         var then: UUID
+        var backToBack: Bool
         var keep = true
     }
 
@@ -63,9 +66,17 @@ struct VoiceTripSheet: View {
                 }
             }
             .sheet(item: $changing) { item in
-                PlaceSearch(title: "Choose Stop", initialQuery: item.query, near: reference?.coordinate) { place in
+                PlaceSearch(title: "Choose Stop", initialQuery: item.query, near: reference?.coordinate,
+                            selectFlexible: { place, option in
+                                if let index = heard.firstIndex(where: { $0.id == item.id }) {
+                                    heard[index].place = place
+                                    heard[index].option = option
+                                    heard[index].keep = true
+                                }
+                            }) { place in
                     if let index = heard.firstIndex(where: { $0.id == item.id }) {
                         heard[index].place = place
+                        heard[index].option = nil
                         heard[index].keep = true
                     }
                 }
@@ -75,7 +86,7 @@ struct VoiceTripSheet: View {
             guard !started else { return }
             started = true
             voice.keepFullText = true
-            voice.limit = 60
+            voice.limit = nil
             if initialText.isEmpty {
                 voice.begin()
             } else {
@@ -168,7 +179,7 @@ struct VoiceTripSheet: View {
                             changing = item
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.place?.name ?? "“\(item.query)” not found")
+                                Text(title(item))
                                     .foregroundStyle(Color(.label))
                                 Text(detail(item))
                                     .font(.footnote)
@@ -185,14 +196,22 @@ struct VoiceTripSheet: View {
             } header: {
                 Text("Stops I heard")
             } footer: {
-                Text("Tap a stop to pick a different location. Nearest matches are chosen first.")
+                Text("“Best on route” stops let TidyRoute pick the location that saves the most time. Tap a stop to choose one location instead.")
             }
 
             if !rules.isEmpty {
                 Section {
                     ForEach($rules) { $rule in
                         Toggle(isOn: $rule.keep) {
-                            Label(ruleText(rule), systemImage: "arrow.down")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(ruleText(rule), systemImage: rule.backToBack ? "link" : "arrow.down")
+                                Button(rule.backToBack ? "Back-to-back · nothing in between" : "Anytime before · other stops can come between") {
+                                    rule.backToBack.toggle()
+                                }
+                                .font(.footnote)
+                                .buttonStyle(.borderless)
+                                .accessibilityHint("Switches between back-to-back and anytime before")
+                            }
                         }
                     }
                 } header: {
@@ -244,10 +263,19 @@ struct VoiceTripSheet: View {
         readyCount == 1 ? "Add 1 Stop" : "Add \(readyCount) Stops"
     }
 
+    private func title(_ item: Heard) -> String {
+        if let option = item.option { return "Any " + option.label }
+        return item.place?.name ?? "“\(item.query)” not found"
+    }
+
     private func detail(_ item: Heard) -> String {
         guard let place = item.place else { return "Tap to search" }
         var parts: [String] = []
         if !item.errand.isEmpty { parts.append(item.errand.prefix(1).uppercased() + item.errand.dropFirst()) }
+        if let option = item.option {
+            parts.append("Best on route · \(option.pool.count) nearby")
+            return parts.joined(separator: " · ")
+        }
         if !place.address.isEmpty { parts.append(place.address) }
         if let reference {
             let miles = reference.distance(from: CLLocation(latitude: place.coordinate.latitude, longitude: place.coordinate.longitude)) / 1609.344
@@ -258,7 +286,7 @@ struct VoiceTripSheet: View {
 
     private func ruleText(_ rule: PickedRule) -> String {
         let name: (UUID) -> String = { id in
-            heard.first { $0.id == id }.map { $0.place?.name ?? $0.query } ?? ""
+            heard.first { $0.id == id }.map { $0.option.map { "any " + $0.label } ?? $0.place?.name ?? $0.query } ?? ""
         }
         return "\(name(rule.first)) before \(name(rule.then))"
     }
@@ -275,41 +303,30 @@ struct VoiceTripSheet: View {
             Heard(query: query, errand: result.errands.indices.contains(index) ? result.errands[index] : "")
         }
         for index in items.indices {
-            items[index].place = await nearest(items[index].query)
+            let kind = result.kinds.indices.contains(index) ? result.kinds[index] : .unknown
+            if let found = await PlaceLookup.resolve(items[index].query, kind: kind, near: reference) {
+                items[index].place = found.0
+                items[index].option = found.1
+            }
             items[index].keep = items[index].place != nil
         }
         heard = items
-        rules = result.trip.rules.map { PickedRule(first: items[$0.first].id, then: items[$0.then].id) }
+        rules = result.trip.rules.map {
+            PickedRule(first: items[$0.first].id, then: items[$0.then].id, backToBack: $0.backToBack)
+        }
         phase = .review
-    }
-
-    /// Nearest Apple Maps match to the trip start, or to this iPhone's last known location.
-    private func nearest(_ query: String) async -> Place? {
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
-        request.resultTypes = [.pointOfInterest, .address]
-        if let reference {
-            request.region = MKCoordinateRegion(center: reference.coordinate, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
-        }
-        guard let items = try? await MKLocalSearch(request: request).start().mapItems, !items.isEmpty else { return nil }
-        guard let reference else { return Place(item: items[0]) }
-        let best = items.min {
-            reference.distance(from: CLLocation(latitude: $0.placemark.coordinate.latitude, longitude: $0.placemark.coordinate.longitude))
-                < reference.distance(from: CLLocation(latitude: $1.placemark.coordinate.latitude, longitude: $1.placemark.coordinate.longitude))
-        }
-        return best.map { Place(item: $0) }
     }
 
     private func confirm() {
         var added: [UUID: Place] = [:]
         for item in heard where item.keep {
             guard let place = item.place else { continue }
-            trip.addStop(place)
+            trip.addStop(place, flexible: item.option)
             added[item.id] = place
         }
         for rule in rules where rule.keep {
             if let first = added[rule.first], let then = added[rule.then] {
-                trip.addRule(first: first, then: then)
+                trip.addRule(first: first, then: then, backToBack: rule.backToBack)
             }
         }
         dismiss()
