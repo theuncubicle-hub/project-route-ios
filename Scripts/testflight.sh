@@ -47,9 +47,11 @@ diagnose() {
 auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 archive="$private/Route.xcarchive"
 build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-echo "Archiving build $build"
+# An ephemeral runner cannot reuse a development private key. Do not
+# provision at archive time. Let Xcode cloud-sign at distribution export.
+echo "Archiving unsigned build $build"
 if ! xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath "$archive" "${auth[@]}" \
+  -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$build" archive > "$private/archive.log" 2>&1; then
   diagnose "$private/archive.log"
   exit 1
@@ -57,7 +59,6 @@ fi
 app="$archive/Products/Applications/ProjectRoute.app"
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Info.plist") == com.theuncubicle.projectroute ]]
 [[ $(plutil -extract CFBundleVersion raw "$app/Info.plist") == "$build" ]]
-codesign --verify --strict "$app"
 destination=export
 if [[ "$UPLOAD" == true ]]; then destination=upload; fi
 cat > "$private/options.plist" <<PLIST
@@ -74,5 +75,20 @@ if ! xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$pri
   -exportPath "$private/export" "${auth[@]}" > "$private/export.log" 2>&1; then
   diagnose "$private/export.log"
   exit 1
+fi
+if [[ "$destination" == export ]]; then
+  # Verify the actual exported app, not the unsigned archive.
+  shopt -s nullglob
+  packages=("$private/export/"*.ipa)
+  [[ ${#packages[@]} == 1 ]] || { echo "::error::Expected one exported IPA"; exit 1; }
+  ditto -x -k "${packages[0]}" "$private/check"
+  signed="$private/check/Payload/ProjectRoute.app"
+  codesign --verify --deep --strict "$signed"
+  codesign -dv --verbose=4 "$signed" > "$private/identity" 2>&1
+  grep -Fqx "TeamIdentifier=$APPLE_TEAM_ID" "$private/identity"
+  grep -Eq '^Authority=(Apple Distribution|iPhone Distribution):' "$private/identity"
+  [[ $(plutil -extract CFBundleIdentifier raw "$signed/Info.plist") == com.theuncubicle.projectroute ]]
+  [[ $(plutil -extract CFBundleVersion raw "$signed/Info.plist") == "$build" ]]
+  echo "Verified distribution signature, team, bundle identifier and build number."
 fi
 echo "Internal build $build completed ($destination)."
