@@ -22,4 +22,4 @@ Public repository; no secrets or personal data in code/logs/artifacts. Zero addi
 5. Test ads, StoreKit, privacy and accessibility.
 6. Signing, TestFlight and device validation; prepare release for owner approval.
 
-Maintain PROJECT_STATUS.md with completed work, current task, verified build links/results, blockers, next steps and whether owner action is needed. Update at each milestone and before task completion. Continue as far as the execution environment permits. Do not claim background work after task ends.
+Two assistants (ChatGPT and Claude) alternate on this repository. Pull first, and record what you changed and what is next in the shared work log in PROJECT_STATUS.md before stopping. Maintain PROJECT_STATUS.md with completed work, current task, verified build links/results, blockers, next steps and whether owner action is needed. Update at each milestone and before task completion. Continue as far as the execution environment permits. Do not claim background work after task ends.

@@ -25,4 +25,23 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 
 [Upload 4.1](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/49991268978) succeeded for version 0.1.0. Apple processed the internal-only build and displayed Ready to Test after the encryption question was answered for the standard build. Reassess encryption if dependencies or implementation change. No testers invited or public submission made.
 
-Next obtain the owner's choice of authorized internal testers, assign the build and run the device checklist in VALIDATION.md. Owner device feedback is required to confirm hardware behavior. No certificate changes are needed.
+[TestFlight 5.1](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/49993704982) uploaded with external testing allowed. It was not assigned to any group (it showed Missing Compliance) and the owner chose to wait for the redesign instead.
+
+## Shared work log (ChatGPT and Claude alternate on this repo)
+
+Pull before starting. Before stopping, update this section: what changed, what is in progress, and the next step.
+
+### 2026-12-17 (Claude)
+
+- Owner decisions: build the three approved mockup screens (Home, Optimized Route, Route Comparison) with tabs Home, Trips, Routines, Settings. Keep "Project Route" until a name is chosen. Wait for the redesign before sending a build to the Family group.
+- Branch `redesign-mockup-screens`: replaced the single list Dashboard with `App/Model/TripStore.swift` (shared @Observable trip state) and `App/Screens/` (HomeView, TripEditor, RouteView, ComparisonView, TabScreens). RouteCore unchanged. Map shows numbered pins and drive lines (one directions request per leg of the chosen order only). Saved trips, routines and settings stay in UserDefaults on device, with Delete All App Data in Settings.
+- `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO` added (standard Apple HTTPS only), so uploads skip the manual compliance question. Reassess if a dependency adds encryption.
+- Debug-only `DemoTrip` (`-demoScreen home|route|comparison`) and `.github/workflows/screenshots.yml` capture iPhone 16 Pro simulator screens, light and dark.
+- TestFlight: Family external group has Aaron Simmerman and Curtis Bonham, 0 builds. Owner Testing internal group has build 4.1.
+- AdMob (owner approved banner on Home only, with Google consent message): app "Uncubicle Route Planner" added, app ID `ca-app-pub-8024879537999535~6064975074`, Home Banner unit `ca-app-pub-8024879537999535/7929041886`. No privacy messages exist yet in the AdMob account.
+
+### Next steps
+
+1. Review screenshots, merge the redesign to main, upload to TestFlight, assign to Family and submit for Beta App Review.
+2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
+3. Device checklist in VALIDATION.md.

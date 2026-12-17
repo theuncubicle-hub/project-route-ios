@@ -1,8 +1,6 @@
 name: Simulator screenshots
 on:
   workflow_dispatch:
-  push:
-    branches: ['redesign-*']
 permissions:
   contents: read
 jobs:

@@ -245,7 +245,7 @@ struct RouteMap: View {
                         .overlay(Circle().stroke(.white, lineWidth: 2))
                 }
             }
-            ForEach(trip.timeline) { row in
+            ForEach(trip.timeline.filter { $0.number != nil || !sameAsStart($0.place) }) { row in
                 Annotation(row.place.name, coordinate: row.place.coordinate) {
                     Group {
                         if let number = row.number {
@@ -264,5 +264,12 @@ struct RouteMap: View {
         .mapControls { MapCompass() }
         .id(trip.timeline.map(\.id))
         .accessibilityLabel("Map of the optimized route")
+    }
+
+    /// A round trip ends where it starts, so the start pin stands for both.
+    private func sameAsStart(_ place: Place) -> Bool {
+        guard let start = trip.start else { return false }
+        return abs(start.coordinate.latitude - place.coordinate.latitude) < 0.0001
+            && abs(start.coordinate.longitude - place.coordinate.longitude) < 0.0001
     }
 }
