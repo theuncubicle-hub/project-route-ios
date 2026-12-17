@@ -72,6 +72,15 @@ struct HomeView: View {
             if ready && waitingForPlan { showRoute = true }
             waitingForPlan = false
         }
+        #if DEBUG
+        .task {
+            DemoTrip.seed(trip)
+            if let screen = DemoTrip.screen, screen != "home", trip.plan == nil {
+                waitingForPlan = true
+                trip.calculate()
+            }
+        }
+        #endif
         .onChange(of: trip.isCalculating) { _, busy in
             if !busy && trip.plan == nil { waitingForPlan = false }
         }

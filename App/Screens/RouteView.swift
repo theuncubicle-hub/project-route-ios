@@ -39,6 +39,14 @@ struct RouteView: View {
             }
         }
         .navigationDestination(isPresented: $showComparison) { ComparisonView() }
+        #if DEBUG
+        .task {
+            if DemoTrip.screen == "comparison" {
+                try? await Task.sleep(for: .seconds(1))
+                showComparison = true
+            }
+        }
+        #endif
     }
 
     private func planned(_ plan: Plan) -> some View {
