@@ -82,7 +82,7 @@ final class FlexibleRouteTests: XCTestCase {
 
     /// Apple Maps busy for some legs: the route is still built, and the estimated legs are counted.
     func testBusyRoadServiceStillPlans() async throws {
-        let positions: [Double] = [0, 5, 10, 0]
+        let positions: [Double] = [0, 5, 10, 12]
         let real = line(positions)
         let trip = FlexibleTrip(candidates: [[1], [2]], nodeCount: 4, fixedEnd: true)
         let outcome = try await FlexibleRoute.solve(trip, objective: .time, straightMiles: { abs(positions[$0] - positions[$1]) },
