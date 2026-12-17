@@ -20,3 +20,13 @@ Search terms and route points go to Apple Maps when used. Voice recognition requ
 The standard target declares its use of app-specific defaults in PrivacyInfo.xcprivacy. Reassess privacy disclosures, SDK manifests, consent requirements and advertising settings before any production integration. The sample banner consent button is a test control. No production privacy certification is implied.
 
 For distribution, establish the registered app identifier, team, capabilities and provisioning for the standard build. Keep signing outside pull requests and restrict deployment to an owner-trusted manual workflow on reviewed code. Verify TestFlight device behavior before requesting public release approval. Never publish signing material, upload commerce test builds or enable production prices or ads through this workflow.
+
+## Internal distribution
+
+The approved identifier is `com.theuncubicle.projectroute`. Verify it belongs to the intended Apple team and matches the App Store Connect record before uploading. Use the standard project only.
+
+After review and integration into main, open **Actions → Internal TestFlight → Run workflow** on main. Leave upload unchecked for the first run. This requests automatic provisioning and performs an App Store Connect export on the ephemeral runner. It can create signing resources. It does not publish artifacts. A successful export verifies more than an unsigned archive but does not prove Apple accepted an upload.
+
+For an internal beta, run the same trusted workflow with upload checked. The build number uses the workflow run number and attempt. Check the matching version and build in TestFlight after Apple processing. Internal-only builds cannot be promoted to an App Store release. Resolve any export compliance questions based on the actual build. Do not invite testers or enable external distribution without authorization.
+
+The workflow uses repository secrets APPLE_TEAM_ID, ASC_ISSUER_ID, ASC_KEY_ID and ASC_KEY_P8 only during signing. Supply the original Apple team API key PEM or its base64 encoding. Public pull request CI uses neither these values nor signed artifacts. Never paste secret values in an issue, log or chat.
