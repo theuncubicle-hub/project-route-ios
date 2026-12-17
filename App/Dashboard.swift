@@ -68,13 +68,16 @@ struct Dashboard: View {
             if let plan {
                 Summary(plan: plan, mpg: mpg, price: price)
                 Section("Upcoming stops") {
-                    ForEach(plan.order, id: \.self) { index in
-                        navigationButton(stops[index - 1])
+                    ForEach(Array(plan.order.enumerated()), id: \.offset) { position, index in
+                        if stops.indices.contains(index - 1) {
+                            navigationButton(stops[index - 1], position: position + 1)
+                        }
                     }
                     if let end { navigationButton(end) }
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Project Route")
         .toolbar { EditButton() }
         .sheet(item: $search) { role in
@@ -82,7 +85,12 @@ struct Dashboard: View {
                 invalidate()
                 switch role {
                 case .start: location.cancel(); start = place
-                case .stop: stops.append(place)
+                case .stop:
+                    if last && !stops.isEmpty {
+                        stops.insert(place, at: stops.count - 1)
+                    } else {
+                        stops.append(place)
+                    }
                 default: end = place; ending = role.rawValue
                 }
             }
@@ -134,6 +142,8 @@ struct Dashboard: View {
             }
             .onDelete { offsets in
                 invalidate()
+                if offsets.contains(0) { first = false }
+                if offsets.contains(stops.count - 1) { last = false }
                 for index in offsets { windows[stops[index].id] = nil }
                 stops.remove(atOffsets: offsets)
             }
@@ -169,10 +179,11 @@ struct Dashboard: View {
         }
     }
 
-    private func navigationButton(_ place: Place) -> some View {
-        Button(place.name, systemImage: "arrow.triangle.turn.up.right.diamond") {
+    private func navigationButton(_ place: Place, position: Int? = nil) -> some View {
+        Button((position.map { "\($0). " } ?? "End · ") + place.name, systemImage: "arrow.triangle.turn.up.right.diamond") {
             place.item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
         }
+        .accessibilityValue(place.item.placemark.title ?? "")
         .accessibilityHint("Opens driving directions from your location in Apple Maps")
     }
 
