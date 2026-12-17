@@ -28,6 +28,18 @@ final class PlannerTests: XCTestCase {
         XCTAssertThrowsError(try Plan(matrix: matrix, fixedEnd: false, objective: .time, lockLast: true))
     }
 
+    func testAppointmentForcesOrderAndIncludesWait() throws {
+        let road = Leg(seconds: 3, miles: 1)
+        let matrix = Array(repeating: Array(repeating: road, count: 3), count: 3)
+        let plan = try Plan(matrix: matrix, fixedEnd: false, objective: .time,
+                            windows: [1: 20...25, 2: 3...5])
+        XCTAssertEqual(plan.order, [2, 1])
+        XCTAssertEqual(plan.estimate.seconds, 20)
+        XCTAssertNil(plan.original)
+        XCTAssertThrowsError(try Plan(matrix: matrix, fixedEnd: false, objective: .time,
+                                      windows: [1: 0...2]))
+    }
+
     func testLargerRoute() throws {
         var matrix = Array(repeating: Array(repeating: Leg(seconds: 10, miles: 1), count: 19), count: 19)
         let path = [0, 1] + Array((2...16).reversed()) + [17, 18]

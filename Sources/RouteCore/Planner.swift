@@ -30,12 +30,16 @@ public struct Plan {
 
     /// Input order defines the baseline and any locked endpoints.
     public init(matrix: [[Leg]], fixedEnd: Bool, objective: Objective,
-                lockFirst: Bool = false, lockLast: Bool = false) throws {
+                lockFirst: Bool = false, lockLast: Bool = false,
+                windows: [Int: ClosedRange<Double>] = [:]) throws {
         let n = matrix.count - (fixedEnd ? 2 : 1)
         guard n > 0, matrix.allSatisfy({ row in
             row.count == matrix.count && row.allSatisfy { $0.seconds >= 0 && $0.miles >= 0 }
         }) else { throw OptimizationError.invalidMatrix }
 
+        guard windows.isEmpty || (objective == .time && n <= 15) else {
+            throw OptimizationError.invalidMatrix
+        }
         // A constant vehicle efficiency and price make fuel proportional to distance.
         var costs = matrix.map { row in row.map { leg -> Double in
             guard leg.seconds.isFinite, leg.miles.isFinite else { return .infinity }
@@ -54,7 +58,12 @@ public struct Plan {
             var sum = Leg.zero
             for (i, j) in zip(path, path.dropFirst()) {
                 let leg = matrix[i][j]
-                sum = Leg(seconds: sum.seconds + leg.seconds, miles: sum.miles + leg.miles)
+                var arrival = sum.seconds + leg.seconds
+                if let window = windows[j] {
+                    guard arrival <= window.upperBound else { return nil }
+                    arrival = max(arrival, window.lowerBound)
+                }
+                sum = Leg(seconds: arrival, miles: sum.miles + leg.miles)
             }
             return sum.seconds.isFinite && sum.miles.isFinite ? sum : nil
         }
@@ -62,7 +71,7 @@ public struct Plan {
         original = total(input)
         approximate = n > 15
         if n <= 15 {
-            order = try Optimizer.order(cost: costs, stopCount: n, fixedEnd: fixedEnd)
+            order = try Optimizer.order(cost: costs, stopCount: n, fixedEnd: fixedEnd, windows: windows)
         } else {
             // Nearest neighbor with a reserved last stop and input-order fallback.
             var pool = lockLast ? Array(input.dropLast()) : input
