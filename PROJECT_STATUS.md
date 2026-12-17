@@ -60,6 +60,6 @@ Pull before starting. Before stopping, update this section: what changed, what i
 ### Next steps
 
 1. Owner signs back in to App Store Connect, then add builds 7.1 and the ads build to Owner Testing and Family (Family got 6.1 via Beta App Review).
-2. Owner picks the app name and whether to ask for tracking permission (ATT). Then update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
+2. Owner chose the name **Stopsy** (display name, in-app title and policy pages updated on `ads-home-banner`) and **no ATT prompt**. Still to do: rename the App Store Connect record and AdMob app to Stopsy (needs owner sign-in to App Store Connect), and update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
 2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
 3. Device checklist in VALIDATION.md.
