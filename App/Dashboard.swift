@@ -43,6 +43,9 @@ struct Dashboard: View {
             .frame(height: 210)
             .listRowInsets(EdgeInsets())
             endpoints
+            #if DEBUG && targetEnvironment(simulator) && canImport(GoogleMobileAds)
+            NavigationLink("Simulator purchase and ad tests") { CommerceLab() }
+            #endif
             itinerary
             options
             Section {

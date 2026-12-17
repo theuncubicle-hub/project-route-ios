@@ -1,0 +1,45 @@
+{
+  "identifier": "4e8f8d5b-c288-4f5d-84cd-d378a364dc84",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "a0bfc1c5-8c11-4c5d-b2d8-7d42d60c7cf2",
+      "localizations": [
+        {
+          "description": "Local simulator test only",
+          "displayName": "Remove ads",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "test.route.noads",
+      "referenceName": "Remove ads",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "263fb7a9-82f8-4432-b58f-6c58391f9454",
+      "localizations": [
+        {
+          "description": "Local simulator test only",
+          "displayName": "Premium",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "test.route.premium",
+      "referenceName": "Premium",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}
