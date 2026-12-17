@@ -25,6 +25,8 @@ final class RoadService {
     private var cache: [Key: (Date, Leg)] = [:]
     private var active: MKDirections?
     private var recent: [Date] = []
+    /// The last lookup error, when Apple Maps couldn't answer after retries.
+    private(set) var lastFailure: Error?
 
     /// Spacing between requests, and how many may run in any 60 seconds.
     private let spacing = 0.25
@@ -33,6 +35,8 @@ final class RoadService {
     private let perMinute = 45
 
     func cancel() { active?.cancel() }
+
+    func clearFailure() { lastFailure = nil }
 
     private static func key(_ item: MKMapItem) -> String {
         let c = item.placemark.coordinate
@@ -61,7 +65,8 @@ final class RoadService {
         }
     }
 
-    /// Drive legs for the requested node pairs, a few at a time. Unreachable pairs come back as `.missing`.
+    /// Drive legs for the requested node pairs, a few at a time. Unreachable pairs come back as `.missing`;
+    /// pairs Apple Maps couldn't answer (busy or offline) are left out so the caller can estimate them.
     func legs(_ edges: [RouteEdges.Edge], items: [MKMapItem], progress: (Int) -> Void) async throws -> [RouteEdges.Edge: Leg] {
         cache = cache.filter { $0.value.0.timeIntervalSinceNow > -300 }
         var found: [RouteEdges.Edge: Leg] = [:]
@@ -76,7 +81,7 @@ final class RoadService {
                 pending.append((edge, key))
             }
         }
-        try await withThrowingTaskGroup(of: (RouteEdges.Edge, Key, Leg).self) { group in
+        try await withThrowingTaskGroup(of: (RouteEdges.Edge, Key, Leg?).self) { group in
             var next = 0
             func launch() {
                 guard next < pending.count else { return }
@@ -84,12 +89,15 @@ final class RoadService {
                 let a = items[edge.from], b = items[edge.to]
                 next += 1
                 group.addTask { @MainActor in (edge, key, try await self.lookup(a, b)) }
+                // `lookup` returns nil when Apple Maps couldn't answer.
             }
             for _ in 0..<parallel { launch() }
             while let done = try await group.next() {
-                let (edge, key, leg) = done
-                found[edge] = leg
-                if leg.seconds.isFinite { cache[key] = (Date(), leg) }
+                let (edge, key, answer) = done
+                if let leg = answer {
+                    found[edge] = leg
+                    if leg.seconds.isFinite { cache[key] = (Date(), leg) }
+                }
                 progress(1)
                 launch()
             }
@@ -98,7 +106,7 @@ final class RoadService {
     }
 
     /// One drive-time lookup, with a pause and retry if Apple Maps is busy.
-    private func lookup(_ a: MKMapItem, _ b: MKMapItem) async throws -> Leg {
+    private func lookup(_ a: MKMapItem, _ b: MKMapItem) async throws -> Leg? {
         var attempts = 0
         while true {
             try await waitTurn()
@@ -119,7 +127,11 @@ final class RoadService {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                guard attempts < 2, !Task.isCancelled else { throw error }
+                try Task.checkCancellation()
+                guard attempts < 2 else {
+                    lastFailure = error
+                    return nil
+                }
                 attempts += 1
                 try await Task.sleep(for: .seconds(attempts == 1 ? 2 : 5))
             }

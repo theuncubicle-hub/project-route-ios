@@ -107,8 +107,8 @@ struct ChooseLocationSheet: View {
                         .foregroundStyle(Color.green)
                 } else if let extra = choice.extra {
                     Text(extraText(extra, exact: choice.exact))
-                        .font(.footnote.weight(extra < 0 ? .semibold : .regular))
-                        .foregroundStyle(extra < 0 ? Color.green : Color(.secondaryLabel))
+                        .font(.footnote.weight(extra < 0 && choice.exact ? .semibold : .regular))
+                        .foregroundStyle(extra < 0 && choice.exact ? Color.green : Color(.secondaryLabel))
                 }
             }
             .monospacedDigit()
@@ -120,11 +120,14 @@ struct ChooseLocationSheet: View {
 
     private func extraText(_ extra: Double, exact: Bool) -> String {
         let about = exact ? "" : "About "
+        // An estimate is never trusted to say "faster"; real drive times are fetched for the likeliest ones.
+        if !exact && extra < 60 && trip.objective == .time { return trip.refiningLocations ? "Checking…" : "About the same" }
+        if !exact && extra < 0.1 && trip.objective != .time { return trip.refiningLocations ? "Checking…" : "About the same" }
         if trip.objective == .time {
-            if abs(extra) < 60 { return about + "Same time" }
+            if abs(extra) < 60 { return "Same time" }
             return about + (extra > 0 ? "+" + Format.duration(extra) : Format.duration(-extra) + " faster")
         }
-        if abs(extra) < 0.1 { return about + "Same distance" }
+        if abs(extra) < 0.1 { return "Same distance" }
         return about + (extra > 0 ? "+" + Format.miles(extra) : Format.miles(-extra) + " shorter")
     }
 }

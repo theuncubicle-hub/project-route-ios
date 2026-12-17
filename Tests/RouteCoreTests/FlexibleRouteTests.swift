@@ -80,6 +80,19 @@ final class FlexibleRouteTests: XCTestCase {
         XCTAssertEqual(short.candidates[1], [9])
     }
 
+    /// Apple Maps busy for some legs: the route is still built, and the estimated legs are counted.
+    func testBusyRoadServiceStillPlans() async throws {
+        let positions: [Double] = [0, 5, 10, 0]
+        let real = line(positions)
+        let trip = FlexibleTrip(candidates: [[1], [2]], nodeCount: 4, fixedEnd: true)
+        let outcome = try await FlexibleRoute.solve(trip, objective: .time, straightMiles: { abs(positions[$0] - positions[$1]) },
+                                                    fetch: { edges in
+            Dictionary(uniqueKeysWithValues: edges.filter { $0.to != 3 }.map { ($0, real[$0.from][$0.to]) })
+        })
+        XCTAssertEqual(outcome.result.plan.order, [1, 2])
+        XCTAssertEqual(outcome.estimatedLegs, 1)
+    }
+
     func testCombinationsStayWithinBudget() {
         let many = Array(repeating: Array(0..<10), count: 12)
         let combos = FlexibleRoute.combinations(many)

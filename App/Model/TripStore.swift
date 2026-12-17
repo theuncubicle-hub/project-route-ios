@@ -109,6 +109,8 @@ final class TripStore {
     @ObservationIgnored private var lastSolve: LastSolve?
     /// Bumped when Choose Location learns more drive times, so its list refreshes.
     private(set) var locationsVersion = 0
+    /// Legs of the current route that are estimates because Apple Maps couldn't answer.
+    private(set) var estimatedLegs = 0
     private(set) var refiningLocations = false
     /// The trip area each flexible stop was last searched for, so recalculating doesn't search again.
     @ObservationIgnored private var searchedArea: [UUID: String] = [:]
@@ -627,6 +629,7 @@ final class TripStore {
                 for (index, node) in lockedNode { solving.candidates[index] = [node] }
                 let short = FlexibleRoute.shortlist(solving, objective: goal, straightMiles: straight)
                 var checked = 0
+                roads.clearFailure()
                 let outcome = try await FlexibleRoute.solve(short, objective: goal, straightMiles: straight) { edges in
                     try await self.roads.legs(edges, items: nodes) { count in
                         checked += count
@@ -634,6 +637,9 @@ final class TripStore {
                     }
                 }
                 try Task.checkCancellation()
+                // Nothing answered at all: offline, so say so rather than show a guessed route.
+                if outcome.known.isEmpty, let failure = roads.lastFailure { throw failure }
+                estimatedLegs = outcome.estimatedLegs
                 let result = outcome.result
                 // Flexible stops take the location picked for this trip; they stay flexible for the next plan.
                 for (index, node) in result.choice.enumerated() where flexible[stops[index].id] != nil {

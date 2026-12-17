@@ -171,6 +171,8 @@ public enum FlexibleRoute {
                              fetch: ([RouteEdges.Edge]) async throws -> [RouteEdges.Edge: Leg],
                              maxRounds: Int = 30, routesPerRound: Int = 2) async throws -> FlexibleOutcome {
         var known: [RouteEdges.Edge: Leg] = [:]
+        /// Legs the road service couldn't answer (busy or offline). They use a typical-speed estimate.
+        var unavailable = Set<RouteEdges.Edge>()
         /// Starts at the never-slower bound; once a few real legs are in, tightens to well under this
         /// trip's own average speed (70% of it), so only legs far faster than the area's roads could be misjudged.
         func guide() -> Calibration {
@@ -181,27 +183,36 @@ public enum FlexibleRoute {
             return Calibration(milesFactor: max(Calibration.bound.milesFactor, average.milesFactor * 0.85),
                                secondsPerMile: max(Calibration.bound.secondsPerMile, average.secondsPerMile * 0.7))
         }
+        func typical() -> Calibration {
+            .learned(known.map { (straightMiles: straightMiles($0.key.from, $0.key.to), real: $0.value) })
+        }
         func matrix() -> [[Leg]] {
-            let calibration = guide()
+            let calibration = guide(), fallback = typical()
             return (0..<trip.nodeCount).map { i in
                 (0..<trip.nodeCount).map { j in
-                    i == j ? .zero : (known[RouteEdges.Edge(i, j)] ?? calibration.guess(straightMiles(i, j)))
+                    let edge = RouteEdges.Edge(i, j)
+                    if i == j { return .zero }
+                    if let leg = known[edge] { return leg }
+                    return unavailable.contains(edge) ? fallback.guess(straightMiles(i, j)) : calibration.guess(straightMiles(i, j))
                 }
             }
         }
+        func settled(_ edge: RouteEdges.Edge) -> Bool { known[edge] != nil || unavailable.contains(edge) }
         func learn(_ edges: [RouteEdges.Edge]) async throws {
             var seen = Set<RouteEdges.Edge>()
-            let missing = edges.filter { known[$0] == nil && seen.insert($0).inserted }
+            let missing = edges.filter { !settled($0) && seen.insert($0).inserted }
             guard !missing.isEmpty else { return }
             let found = try await fetch(missing)
-            for edge in missing { known[edge] = found[edge] ?? .missing }
+            for edge in missing {
+                if let leg = found[edge] { known[edge] = leg } else { unavailable.insert(edge) }
+            }
         }
 
         var candidates = try ranked(trip, matrix: matrix(), objective: objective, limit: routesPerRound)
         var rounds = 0
         while rounds < maxRounds {
             let route = edges(trip, choice: candidates[0].choice, order: candidates[0].plan.order)
-            if route.allSatisfy({ known[$0] != nil }) { break }
+            if route.allSatisfy(settled) { break }
             try await learn(candidates.flatMap { edges(trip, choice: $0.choice, order: $0.plan.order) })
             rounds += 1
             candidates = try ranked(trip, matrix: matrix(), objective: objective, limit: routesPerRound)
@@ -216,9 +227,9 @@ public enum FlexibleRoute {
         let plan = try Plan(matrix: sub, fixedEnd: trip.fixedEnd, objective: objective,
                             lockFirst: trip.lockFirst, lockLast: trip.lockLast, windows: trip.windows,
                             requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter)
-        let samples = known.map { (straightMiles: straightMiles($0.key.from, $0.key.to), real: $0.value) }
+        let estimated = edges(trip, choice: result.choice, order: plan.order).filter { unavailable.contains($0) }.count
         return FlexibleOutcome(result: FlexibleResult(choice: result.choice, plan: plan, matrix: sub, lookups: known.count),
-                               known: known, calibration: .learned(samples), rounds: rounds)
+                               known: known, calibration: typical(), rounds: rounds, estimatedLegs: estimated)
     }
 }
 
@@ -228,4 +239,6 @@ public struct FlexibleOutcome {
     public let known: [RouteEdges.Edge: Leg]
     public let calibration: FlexibleRoute.Calibration
     public let rounds: Int
+    /// Legs of the chosen route that are estimates because the road service couldn't answer.
+    public let estimatedLegs: Int
 }

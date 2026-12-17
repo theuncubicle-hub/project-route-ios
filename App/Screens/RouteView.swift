@@ -68,6 +68,12 @@ struct RouteView: View {
                         Text(summary(plan))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                        if trip.estimatedLegs > 0 {
+                            Label("Apple Maps was busy, so \(trip.estimatedLegs == 1 ? "one drive time is" : "\(trip.estimatedLegs) drive times are") estimated.",
+                                  systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         if plan.approximate {
                             Text("Large trip: best order found quickly, not guaranteed shortest.")
                                 .font(.footnote)
