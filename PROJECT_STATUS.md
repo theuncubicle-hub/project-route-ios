@@ -73,7 +73,7 @@ Pull before starting. Before stopping, update this section: what changed, what i
 
 ### 2026-12-17, renamed to TidyRoute (Claude)
 
-- "Stopsy" was reserved by another developer in App Store Connect, so the owner switched to **TidyRoute**. App Store Connect name is now TidyRoute (subtitle "Plan every stop. Save time.", category Navigation). AdMob app, display name, Home title, policy pages and the Uncubicle Labs site all say TidyRoute. Build 13.1 (still named Stopsy, with ads) is in Owner Testing; a TidyRoute build follows.
+- "Stopsy" was reserved by another developer in App Store Connect, so the owner switched to **TidyRoute**. App Store Connect name is now TidyRoute (subtitle "Plan every stop. Save time.", category Navigation). AdMob app, display name, Home title, policy pages and the Uncubicle Labs site all say TidyRoute. Build 13.1 (still named Stopsy, with ads) is in Owner Testing; the TidyRoute build is [run 50117434442](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50117434442), which was queued for a GitHub macOS runner at session end. Check it first, then add that build to Owner Testing, and to Family once 6.1 clears Beta App Review.
 
 ### Next steps
 
