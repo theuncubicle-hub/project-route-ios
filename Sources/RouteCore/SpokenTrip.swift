@@ -67,7 +67,9 @@ public struct SpokenTrip: Equatable {
                 stops.append(place)
                 index = stops.count - 1
             }
-            if let previous = lastPlace, previous != index {
+            // "then I still need X" / "then also X" just adds a stop; it doesn't set an order.
+            let addsOnly = [" still ", " also ", " too", " as well"].contains { (" " + lower + " ").contains($0) }
+            if let previous = lastPlace, previous != index, !(addsOnly && pendingLink == .then) {
                 switch pendingLink {
                 case .then, .before: rules.insert(Rule(first: previous, then: index))
                 case .after: rules.insert(Rule(first: index, then: previous))
@@ -116,8 +118,9 @@ public struct SpokenTrip: Equatable {
             }
         }
         var place = best.map { String(words[$0.upperBound...]) } ?? words
-        let fillers = ["i need to", "i have to", "i still have to", "i also need to", "i also have to", "i want to",
-                       "i'd like to", "i gotta", "need to", "have to", "still", "also", "first", "then", "go", "head",
+        let fillers = ["i still have to", "i also need to", "i also have to", "i still need to", "i still need",
+                       "i also need", "i need to", "i have to", "i want to", "i'd like to", "i gotta", "i need",
+                       "need to", "have to", "need", "still", "also", "first", "then", "go", "head", "i",
                        "stop", "swing", "hit", "run", "visit", "the store called", "please"]
         var changed = true
         place = place.trimmingCharacters(in: .whitespaces)

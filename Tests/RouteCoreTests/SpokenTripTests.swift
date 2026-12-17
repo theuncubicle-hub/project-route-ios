@@ -29,4 +29,10 @@ final class SpokenTripTests: XCTestCase {
         XCTAssertEqual(SpokenTrip.parse("Stop at 12 Main St").stops, ["12 Main St"])
         XCTAssertTrue(SpokenTrip.parse("   ").stops.isEmpty)
     }
+
+    func testStillNeedAddsStopsWithoutOrder() {
+        let trip = SpokenTrip.parse("Grab a coffee at Starbucks and drop it off at City Hall, then I still need Walmart and Costco.")
+        XCTAssertEqual(trip.stops, ["Starbucks", "City Hall", "Walmart", "Costco"])
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1)])
+    }
 }
