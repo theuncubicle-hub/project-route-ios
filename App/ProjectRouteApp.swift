@@ -7,7 +7,7 @@ struct ProjectRouteApp: App {
     var body: some Scene {
         WindowGroup {
             NavigationStack {
-                Map().navigationTitle("Project Route")
+                Dashboard()
             }
         }
     }
