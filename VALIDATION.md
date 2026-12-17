@@ -25,7 +25,7 @@ For distribution, establish the registered app identifier, team, capabilities an
 
 The approved identifier is `com.theuncubicle.projectroute`. Verify it belongs to the intended Apple team and matches the App Store Connect record before uploading. Use the standard project only.
 
-After review and integration into main, open **Actions → Internal TestFlight → Run workflow** on main. Leave upload unchecked for the first run. This requests automatic provisioning and performs an App Store Connect export on the ephemeral runner. It can create signing resources. It does not publish artifacts. A successful export verifies more than an unsigned archive but does not prove Apple accepted an upload.
+After review and integration into main, open **Actions → Internal TestFlight → Run workflow** on main. Leave upload unchecked for the first run. The archive must stay unsigned on ephemeral runners to avoid consuming a new development certificate per build. Only the App Store Connect export requests automatic provisioning and cloud distribution signing. It can create distribution resources. The export-only run verifies the signature, authority, team, bundle ID and build number on the extracted IPA. It does not publish artifacts. A successful export verifies more than an unsigned archive but does not prove Apple accepted an upload.
 
 For an internal beta, run the same trusted workflow with upload checked. The build number uses the workflow run number and attempt. Check the matching version and build in TestFlight after Apple processing. Internal-only builds cannot be promoted to an App Store release. Resolve any export compliance questions based on the actual build. Do not invite testers or enable external distribution without authorization.
 
