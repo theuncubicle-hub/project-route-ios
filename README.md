@@ -1,6 +1,6 @@
 # Project Route
 
-An iOS 17+ SwiftUI route planner and a standalone Swift package. The app name and bundle identifier are provisional.
+An iOS 17+ SwiftUI route planner and a standalone Swift package. The name and test icon are provisional. The approved bundle identifier is `com.theuncubicle.projectroute`.
 
 ## Build
 
