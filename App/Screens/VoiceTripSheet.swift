@@ -288,7 +288,8 @@ struct VoiceTripSheet: View {
         let name: (UUID) -> String = { id in
             heard.first { $0.id == id }.map { $0.option.map { "any " + $0.label } ?? $0.place?.name ?? $0.query } ?? ""
         }
-        return "\(name(rule.first)) before \(name(rule.then))"
+        let text = "\(name(rule.first)) before \(name(rule.then))"
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     // MARK: Understanding

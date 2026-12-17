@@ -27,7 +27,7 @@ final class RoadService {
     private var recent: [Date] = []
 
     /// Spacing between requests, and how many may run in any 60 seconds.
-    private let spacing = 0.35
+    private let spacing = 1.0
     private let perMinute = 45
 
     func cancel() { active?.cancel() }
@@ -95,11 +95,16 @@ final class RoadService {
                     found[edge] = .missing
                     break
                 } catch let error as MKError where error.code == .loadingThrottled && attempts == 0 {
-                    // Apple asked us to slow down: pause briefly once, then try again.
+                    // Apple asked us to slow down: pause once, then try again.
                     attempts += 1
-                    recent = Array(repeating: Date(), count: perMinute)
                     try await Task.sleep(for: .seconds(15))
-                    recent = []
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Busy or brief server hiccups: back off and retry before giving up.
+                    guard attempts < 2, !Task.isCancelled else { throw error }
+                    attempts += 1
+                    try await Task.sleep(for: .seconds(attempts == 1 ? 2 : 5))
                 }
             }
         }
