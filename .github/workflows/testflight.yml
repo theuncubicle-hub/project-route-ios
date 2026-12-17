@@ -1,0 +1,38 @@
+name: Internal TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        type: boolean
+        description: Upload to internal TestFlight after signing
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: internal-testflight
+  cancel-in-progress: false
+jobs:
+  distribute:
+    if: github.repository == 'theuncubicle-hub/project-route-ios' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash Scripts/select-xcode.sh
+      - run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          swift test
+          brew install xcodegen
+          xcodegen generate --spec project.yml
+      - name: Archive and export with automatic provisioning
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          UPLOAD: ${{ inputs.upload }}
+        run: bash Scripts/testflight.sh

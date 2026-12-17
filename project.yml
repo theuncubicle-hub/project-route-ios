@@ -1,0 +1,36 @@
+name: ProjectRoute
+packages:
+  RouteKit:
+    path: .
+targets:
+  ProjectRoute:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [App]
+    dependencies:
+      - package: RouteKit
+        product: RouteCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.theuncubicle.projectroute
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Project Route
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Use your location as the start of a route when requested.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Speak a destination when you tap the microphone.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Transcribe a destination on this device for review before search.
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Read locations from events today when you request them.
+        INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: Read locations from incomplete reminders when you request them.
+schemes:
+  ProjectRoute:
+    build:
+      targets:
+        ProjectRoute: all
