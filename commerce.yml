@@ -1,13 +1,7 @@
 include:
   - project.yml
-packages:
-  GoogleMobileAds:
-    url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
-    exactVersion: 12.14.0
 targets:
   ProjectRoute:
-    dependencies:
-      - package: GoogleMobileAds
     settings:
       base:
         INFOPLIST_FILE: Commerce/Info.plist
