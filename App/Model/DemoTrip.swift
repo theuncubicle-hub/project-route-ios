@@ -18,7 +18,7 @@ enum DemoTrip {
         trip.addStop(place("Home Depot", 38.8730, -104.7180))
         trip.addStop(place("Walmart", 38.8945, -104.7595))
         let gas = place("Gas Station", 38.8580, -104.8000)
-        trip.addStop(gas, flexible: FlexibleStop(label: "gas station", pool: [
+        trip.addStop(gas, flexible: FlexibleStop(label: "gas station", anyOfType: true, pool: [
             gas.item, place("Gas Station", 38.8350, -104.8230).item, place("Gas Station", 38.9100, -104.7700).item,
         ]))
         trip.setEnd(.start)

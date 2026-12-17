@@ -104,8 +104,33 @@ enum PlaceLookup {
             needed = 3
         }
         let sorted = reference.map { here in pool.sorted { location($0).distance(from: here) < location($1).distance(from: here) } } ?? pool
-        let nearby = Array(distinctLocations(sorted).prefix(10))
-        return nearby.count >= needed ? FlexibleStop(label: label, pool: nearby) : nil
+        let nearby = Array(distinctLocations(sorted).prefix(25))
+        return nearby.count >= needed
+            ? FlexibleStop(label: label, query: query, anyOfType: anyOfType || isCategory(query), pool: nearby) : nil
+    }
+
+    /// Every location of a flexible stop's brand or kind around the trip: Apple Maps returns a limited
+    /// batch per search, so search near the start, each stop and the end, then merge and drop duplicates.
+    static func searchAround(_ option: FlexibleStop, anchors: [CLLocationCoordinate2D]) async -> [MKMapItem] {
+        var found = option.pool
+        for anchor in anchors {
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = option.query
+            request.resultTypes = option.anyOfType ? [.pointOfInterest] : [.pointOfInterest, .address]
+            request.region = MKCoordinateRegion(center: anchor, latitudinalMeters: 16_000, longitudinalMeters: 16_000)
+            guard let items = try? await MKLocalSearch(request: request).start().mapItems else { continue }
+            found += items.filter { belongs($0, to: option) }
+        }
+        return distinctLocations(found)
+    }
+
+    /// Whether a search result is a location of this stop (same brand, or any result for a kind of place).
+    static func belongs(_ item: MKMapItem, to option: FlexibleStop) -> Bool {
+        if option.anyOfType { return true }
+        let name = normalized(item.name ?? "")
+        let brand = normalized(option.label)
+        return (option.pool.first.map { sameBrand($0, item) } ?? false)
+            || (!brand.isEmpty && (name + " ").hasPrefix(brand + " "))
     }
 
     /// The place to show for a spoken stop, plus its flexible locations if it has several.

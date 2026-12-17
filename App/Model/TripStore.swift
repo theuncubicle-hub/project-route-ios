@@ -36,12 +36,48 @@ struct OrderRule: Hashable {
 }
 
 /// A stop that may use any of several locations: "any Starbucks" or "any coffee shop".
-/// The optimizer picks the one that fits the route best; the stop's place shows the current pick.
+/// The optimizer picks the one that makes the whole trip fastest; the stop's place shows the current pick.
 struct FlexibleStop {
-    /// What the user asked for, e.g. "Starbucks" or "coffee shop".
+    /// What the user sees, e.g. "UPS" or "coffee shop".
     let label: String
-    /// Possible locations, nearest first.
-    let pool: [MKMapItem]
+    /// What to search Apple Maps for.
+    var query: String
+    /// Any business of a kind (coffee) rather than one brand (Starbucks).
+    var anyOfType: Bool
+    /// Known locations. Grows as the trip area is searched.
+    var pool: [MKMapItem]
+    /// The user chose one location in Choose Location; the optimizer leaves it alone.
+    var locked = false
+
+    init(label: String, query: String? = nil, anyOfType: Bool = false, pool: [MKMapItem]) {
+        self.label = label
+        self.query = query ?? label
+        self.anyOfType = anyOfType
+        self.pool = pool
+    }
+}
+
+/// What the last plan learned. Node indexes refer to `nodes`.
+struct LastSolve {
+    let trip: FlexibleTrip
+    let nodes: [MKMapItem]
+    let known: [RouteEdges.Edge: Leg]
+    let calibration: FlexibleRoute.Calibration
+    let choice: [Int]
+    let objective: Plan.Objective
+}
+
+/// One location in Choose Location, with how it compares to the pick.
+struct LocationChoice: Identifiable {
+    let id = UUID()
+    let item: MKMapItem
+    /// Straight-line miles from the trip start.
+    let milesFromStart: Double?
+    /// Extra seconds (or miles, for distance/fuel) the whole trip takes compared with the best location.
+    let extra: Double?
+    /// True when `extra` uses real drive times for every leg; otherwise it's an estimate.
+    let exact: Bool
+    let isPick: Bool
 }
 
 /// One row of the optimized timeline: the leg that arrives at `place`.
@@ -68,6 +104,10 @@ final class TripStore {
     private(set) var lockLast = false
     private(set) var rules: [OrderRule] = []
     private(set) var flexible: [UUID: FlexibleStop] = [:]
+    /// What the last plan learned, so other locations can be compared without new lookups.
+    @ObservationIgnored private var lastSolve: LastSolve?
+    /// The trip area each flexible stop was last searched for, so recalculating doesn't search again.
+    @ObservationIgnored private var searchedArea: [UUID: String] = [:]
 
     private(set) var plan: Plan?
     private(set) var timeline: [TimelineStop] = []
@@ -168,6 +208,7 @@ final class TripStore {
             let id = stops[index].id
             windows[id] = nil
             flexible[id] = nil
+            searchedArea[id] = nil
             rules.removeAll { $0.first == id || $0.then == id }
         }
         stops.remove(atOffsets: offsets)
@@ -216,7 +257,7 @@ final class TripStore {
 
     /// "Any coffee" for a flexible stop, else the place name.
     func displayName(_ id: UUID) -> String {
-        if let option = flexible[id] { return "any " + option.label }
+        if let option = flexible[id], !option.locked { return "any " + option.label }
         return stop(id)?.name ?? ""
     }
 
@@ -279,10 +320,66 @@ final class TripStore {
         edited(replan: true, always: true)
     }
 
-    /// Lock a flexible stop to its current location.
-    func lockLocation(_ place: Place) {
-        flexible[place.id] = nil
-        edited(replan: true)
+    /// Choose Location: every known location of a "best on route" stop, nearest to the start first,
+    /// with how much each one adds to the whole trip compared with the best.
+    func locations(for place: Place) -> [LocationChoice] {
+        guard let option = flexible[place.id], let index = stops.firstIndex(where: { $0.id == place.id }) else { return [] }
+        let startSpot = start.map { CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
+        func spot(_ item: MKMapItem) -> CLLocation {
+            CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)
+        }
+        func same(_ a: MKMapItem, _ b: MKMapItem) -> Bool { spot(a).distance(from: spot(b)) < 30 }
+
+        // Compare with the last plan's real drive times where known; estimate the rest.
+        var cost: [Int: (Double, Bool)] = [:]
+        var bestCost: Double?
+        if let solve = lastSolve, plan != nil, solve.trip.candidates.count == stops.count {
+            let spots = solve.nodes.map(spot)
+            let straight: (Int, Int) -> Double = { spots[$0].distance(from: spots[$1]) / 1609.344 }
+            func score(_ node: Int) -> (Double, Bool)? {
+                var trip = solve.trip
+                for other in trip.candidates.indices { trip.candidates[other] = [solve.choice[other]] }
+                trip.candidates[index] = [node]
+                guard let result = try? FlexibleRoute.evaluate(trip, objective: solve.objective, calibration: solve.calibration,
+                                                               straightMiles: straight, known: { solve.known[RouteEdges.Edge($0, $1)] })
+                else { return nil }
+                let exact = FlexibleRoute.edges(trip, choice: result.choice, order: result.plan.order).allSatisfy { solve.known[$0] != nil }
+                let value = solve.objective == .time ? result.plan.estimate.seconds : result.plan.estimate.miles
+                return (value, exact)
+            }
+            for node in solve.trip.candidates[index] {
+                if let value = score(node) { cost[node] = value }
+            }
+            bestCost = cost.values.map(\.0).min()
+            func node(of item: MKMapItem) -> Int? {
+                solve.trip.candidates[index].first { same(solve.nodes[$0], item) }
+            }
+            return option.pool.map { item in
+                let found = node(of: item).flatMap { cost[$0] }
+                return LocationChoice(item: item, milesFromStart: startSpot.map { $0.distance(from: spot(item)) / 1609.344 },
+                                      extra: found.flatMap { value in bestCost.map { max(0, value.0 - $0) } },
+                                      exact: found?.1 ?? false, isPick: same(item, place.item))
+            }.sorted { ($0.milesFromStart ?? 0) < ($1.milesFromStart ?? 0) }
+        }
+        return option.pool.map { item in
+            LocationChoice(item: item, milesFromStart: startSpot.map { $0.distance(from: spot(item)) / 1609.344 },
+                           extra: nil, exact: false, isPick: same(item, place.item))
+        }.sorted { ($0.milesFromStart ?? 0) < ($1.milesFromStart ?? 0) }
+    }
+
+    /// Use one particular location for a "best on route" stop.
+    func useLocation(_ item: MKMapItem, for place: Place) {
+        guard let index = stops.firstIndex(where: { $0.id == place.id }), flexible[place.id] != nil else { return }
+        stops[index] = Place(item: item, id: place.id)
+        flexible[place.id]?.locked = true
+        edited(replan: true, always: true)
+    }
+
+    /// Let TidyRoute pick the location again.
+    func useBestLocation(for place: Place) {
+        guard flexible[place.id] != nil else { return }
+        flexible[place.id]?.locked = false
+        edited(replan: true, always: true)
     }
 
     /// Let a stop use any location from `option` again.
@@ -333,6 +430,8 @@ final class TripStore {
         windows = [:]
         rules = []
         flexible = [:]
+        searchedArea = [:]
+        lastSolve = nil
         end = nil
         endKind = nil
         lockFirst = false
@@ -421,27 +520,6 @@ final class TripStore {
         let goal = objective, keepFirst = lockFirst, keepLast = lockLast
         let schedule = windows
 
-        // Nodes for the road lookups: the start, every possible location of every stop, then the end.
-        var items: [MKMapItem] = [start.item]
-        var candidates: [[Int]] = []
-        let anchors = ([start] + stops.filter { flexible[$0.id] == nil } + [end].compactMap { $0 }).map {
-            CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
-        }
-        for stop in stops {
-            var options = [stop.item]
-            if let option = flexible[stop.id] {
-                // Keep the three locations closest to the rest of the trip.
-                func nearness(_ item: MKMapItem) -> Double {
-                    let here = CLLocation(latitude: item.placemark.coordinate.latitude,
-                                          longitude: item.placemark.coordinate.longitude)
-                    return anchors.map { $0.distance(from: here) }.min() ?? 0
-                }
-                options = Array(option.pool.sorted { nearness($0) < nearness($1) }.prefix(3))
-            }
-            candidates.append(options.map { item in items.append(item); return items.count - 1 })
-        }
-        if let end { items.append(end.item) }
-
         // Rules use stop numbers 1...n.
         var before: [Int: Set<Int>] = [:]
         var directly: [Int: Int] = [:]
@@ -461,26 +539,54 @@ final class TripStore {
                 times[index + 1] = window.earliest.timeIntervalSince(leaving)...window.latest.timeIntervalSince(leaving)
             }
         }
-        let trip = FlexibleTrip(candidates: candidates, nodeCount: items.count, fixedEnd: fixed,
-                                lockFirst: keepFirst, lockLast: keepLast,
-                                requiredBefore: before, directlyAfter: directly, windows: times)
-        let nodes = items
         let constraints = times
         progress = "Checking roads…"
         task = Task { @MainActor in
             defer { if !Task.isCancelled { task = nil; progress = nil } }
             do {
+                // 1. Find every location of each "best on route" chain around the whole trip.
+                let anchors = ([start] + stops.filter { flexible[$0.id] == nil } + [end].compactMap { $0 }).map(\.coordinate)
+                for stop in stops {
+                    guard var option = flexible[stop.id], !option.locked else { continue }
+                    let key = anchors.map { String(format: "%.3f,%.3f", $0.latitude, $0.longitude) }.joined(separator: "|")
+                    if searchedArea[stop.id] != key {
+                        progress = "Finding every \(option.label) near your trip…"
+                        option.pool = await PlaceLookup.searchAround(option, anchors: anchors)
+                        try Task.checkCancellation()
+                        if flexible[stop.id] != nil { flexible[stop.id]?.pool = option.pool }
+                        searchedArea[stop.id] = key
+                    }
+                }
+                progress = "Checking roads…"
+
+                // 2. Nodes: the start, every possible location of every stop, then the end.
+                var items: [MKMapItem] = [start.item]
+                var candidates: [[Int]] = []
+                for stop in stops {
+                    var options = [stop.item]
+                    if let option = flexible[stop.id], !option.locked, !option.pool.isEmpty { options = option.pool }
+                    candidates.append(options.map { item in items.append(item); return items.count - 1 })
+                }
+                if let end { items.append(end.item) }
+                let nodes = items
+                let spots = nodes.map { CLLocation(latitude: $0.placemark.coordinate.latitude, longitude: $0.placemark.coordinate.longitude) }
+                let straight: (Int, Int) -> Double = { spots[$0].distance(from: spots[$1]) / 1609.344 }
+                let whole = FlexibleTrip(candidates: candidates, nodeCount: nodes.count, fixedEnd: fixed,
+                                         lockFirst: keepFirst, lockLast: keepLast,
+                                         requiredBefore: before, directlyAfter: directly, windows: constraints)
+
+                // 3. Shortlist the locations that suit the whole trip, then look up real drive times only as needed.
+                let short = FlexibleRoute.shortlist(whole, objective: goal, straightMiles: straight)
                 var checked = 0
-                let result = try await FlexibleRoute.solve(trip, objective: goal, estimate: { i, j in
-                    RoadService.estimate(nodes[i], nodes[j])
-                }, fetch: { edges in
+                let outcome = try await FlexibleRoute.solve(short, objective: goal, straightMiles: straight) { edges in
                     try await self.roads.legs(edges, items: nodes) { count in
                         checked += count
                         self.progress = "Checking roads · \(checked)"
                     }
-                })
+                }
                 try Task.checkCancellation()
-                // Flexible stops take the location the optimizer picked; they stay flexible for the next plan.
+                let result = outcome.result
+                // Flexible stops take the location picked for this trip; they stay flexible for the next plan.
                 for (index, node) in result.choice.enumerated() where flexible[stops[index].id] != nil {
                     stops[index] = Place(item: nodes[node], id: stops[index].id)
                 }
@@ -488,6 +594,8 @@ final class TripStore {
                 hasPlanned = true
                 departure = leaving
                 plan = result.plan
+                lastSolve = LastSolve(trip: whole, nodes: nodes, known: outcome.known, calibration: outcome.calibration,
+                                      choice: result.choice, objective: goal)
                 timeline = Self.timeline(matrix: result.matrix, points: points, order: result.plan.order,
                                          fixedEnd: fixed, departure: leaving, windows: constraints)
                 status = nil

@@ -67,9 +67,10 @@ public enum FlexibleRoute {
         return result
     }
 
-    /// The cheapest plan over all location picks, using `matrix` (node × node).
-    public static func best(_ trip: FlexibleTrip, matrix: [[Leg]], objective: Plan.Objective) throws -> FlexibleResult {
-        var winner: (score: Double, result: FlexibleResult)?
+    /// The cheapest plans over all location picks (one per pick, best first), using `matrix` (node × node).
+    public static func ranked(_ trip: FlexibleTrip, matrix: [[Leg]], objective: Plan.Objective,
+                              limit: Int = 1) throws -> [FlexibleResult] {
+        var scored: [(score: Double, result: FlexibleResult)] = []
         for choice in combinations(trip.candidates) {
             let nodes = [0] + choice + (trip.endNode.map { [$0] } ?? [])
             let sub = nodes.map { i in nodes.map { j in i == j ? Leg.zero : matrix[i][j] } }
@@ -78,12 +79,42 @@ public enum FlexibleRoute {
                                        requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter)
             else { continue }
             let score = objective == .time ? plan.estimate.seconds : plan.estimate.miles
-            if winner == nil || score < winner!.score {
-                winner = (score, FlexibleResult(choice: choice, plan: plan, matrix: sub, lookups: 0))
-            }
+            scored.append((score, FlexibleResult(choice: choice, plan: plan, matrix: sub, lookups: 0)))
         }
-        guard let winner else { throw OptimizationError.noRoute }
-        return winner.result
+        guard !scored.isEmpty else { throw OptimizationError.noRoute }
+        return scored.sorted { $0.score < $1.score }.prefix(max(1, limit)).map(\.result)
+    }
+
+    /// The cheapest plan over all location picks, using `matrix` (node × node).
+    public static func best(_ trip: FlexibleTrip, matrix: [[Leg]], objective: Plan.Objective) throws -> FlexibleResult {
+        try ranked(trip, matrix: matrix, objective: objective)[0]
+    }
+
+    /// Narrows each "any location" stop to the `keep` locations that make the whole trip cheapest,
+    /// judged with typical drive speeds. Exact drive times are then looked up only among these.
+    public static func shortlist(_ trip: FlexibleTrip, objective: Plan.Objective, keep: Int = 4,
+                                 straightMiles: (Int, Int) -> Double,
+                                 calibration: Calibration = .typical) -> FlexibleTrip {
+        var trip = trip
+        let matrix = (0..<trip.nodeCount).map { i in
+            (0..<trip.nodeCount).map { j in i == j ? Leg.zero : calibration.guess(straightMiles(i, j)) }
+        }
+        for index in trip.candidates.indices where trip.candidates[index].count > keep {
+            var scores: [(node: Int, score: Double)] = []
+            for node in trip.candidates[index] {
+                var single = trip
+                single.candidates[index] = [node]
+                // Other wide stops: judge against their nearest few so this stays quick.
+                for other in single.candidates.indices where other != index && single.candidates[other].count > keep {
+                    single.candidates[other] = Array(single.candidates[other].prefix(keep))
+                }
+                guard let plan = try? best(single, matrix: matrix, objective: objective).plan else { continue }
+                scores.append((node, objective == .time ? plan.estimate.seconds : plan.estimate.miles))
+            }
+            let kept = scores.sorted { $0.score < $1.score }.prefix(keep).map(\.node)
+            if !kept.isEmpty { trip.candidates[index] = kept }
+        }
+        return trip
     }
 
     /// Node-to-node edges driven by a plan, in order.
@@ -92,47 +123,98 @@ public enum FlexibleRoute {
         return zip(path, path.dropFirst()).compactMap { $0 == $1 ? nil : RouteEdges.Edge($0, $1) }
     }
 
+    /// Turns straight-line distance into a drive guess.
+    public struct Calibration {
+        public var milesFactor: Double
+        public var secondsPerMile: Double
+
+        public init(milesFactor: Double, secondsPerMile: Double) {
+            self.milesFactor = milesFactor
+            self.secondsPerMile = secondsPerMile
+        }
+
+        /// Never slower or longer than a real drive (straight line at 70 mph), so no location is ruled out by a bad guess.
+        public static let bound = Calibration(milesFactor: 1.0, secondsPerMile: 3600.0 / 70)
+        /// A typical drive in town, for ranking and for "about" figures.
+        public static let typical = Calibration(milesFactor: 1.3, secondsPerMile: 3600.0 / 30)
+
+        public func guess(_ straightMiles: Double) -> Leg {
+            Leg(seconds: straightMiles * secondsPerMile, miles: straightMiles * milesFactor)
+        }
+
+        /// Average of real legs seen on this trip, for "about" figures; typical when too few are known.
+        public static func learned(_ samples: [(straightMiles: Double, real: Leg)]) -> Calibration {
+            let usable = samples.filter { $0.straightMiles > 0.5 && $0.real.seconds.isFinite && $0.real.miles.isFinite }
+            guard usable.count >= 3 else { return .typical }
+            let miles = usable.map { $0.real.miles / $0.straightMiles }.reduce(0, +) / Double(usable.count)
+            let seconds = usable.map { $0.real.seconds / $0.straightMiles }.reduce(0, +) / Double(usable.count)
+            return Calibration(milesFactor: max(1.0, min(2.0, miles)), secondsPerMile: max(3600.0 / 70, min(3600.0 / 10, seconds)))
+        }
+    }
+
+    /// The best plan using real legs where known and calibrated guesses elsewhere. No lookups.
+    public static func evaluate(_ trip: FlexibleTrip, objective: Plan.Objective, calibration: Calibration,
+                                straightMiles: (Int, Int) -> Double, known: (Int, Int) -> Leg?) throws -> FlexibleResult {
+        let matrix = (0..<trip.nodeCount).map { i in
+            (0..<trip.nodeCount).map { j in
+                i == j ? Leg.zero : (known(i, j) ?? calibration.guess(straightMiles(i, j)))
+            }
+        }
+        return try best(trip, matrix: matrix, objective: objective)
+    }
+
     /// Finds the best route while asking for as few real drive times as possible.
-    /// Unknown legs use `estimate`, which should be on the low side. Each round asks the road service
-    /// only for the legs of the current best route; when the best route uses only real legs, it is final.
+    /// Unknown legs use a guess that is never slower than the real drive. Each round looks up the legs
+    /// of the few best-looking routes; when the best route uses only real legs, no other pick can beat it.
     public static func solve(_ trip: FlexibleTrip, objective: Plan.Objective,
-                             estimate: (Int, Int) -> Leg,
+                             straightMiles: (Int, Int) -> Double,
                              fetch: ([RouteEdges.Edge]) async throws -> [RouteEdges.Edge: Leg],
-                             maxRounds: Int = 8) async throws -> FlexibleResult {
+                             maxRounds: Int = 30, routesPerRound: Int = 3) async throws -> FlexibleOutcome {
         var known: [RouteEdges.Edge: Leg] = [:]
         func matrix() -> [[Leg]] {
             (0..<trip.nodeCount).map { i in
                 (0..<trip.nodeCount).map { j in
-                    i == j ? .zero : (known[RouteEdges.Edge(i, j)] ?? estimate(i, j))
+                    i == j ? .zero : (known[RouteEdges.Edge(i, j)] ?? Calibration.bound.guess(straightMiles(i, j)))
                 }
             }
         }
         func learn(_ edges: [RouteEdges.Edge]) async throws {
-            let missing = Array(Set(edges.filter { known[$0] == nil }))
+            var seen = Set<RouteEdges.Edge>()
+            let missing = edges.filter { known[$0] == nil && seen.insert($0).inserted }
             guard !missing.isEmpty else { return }
             let found = try await fetch(missing)
             for edge in missing { known[edge] = found[edge] ?? .missing }
         }
 
-        var result = try best(trip, matrix: matrix(), objective: objective)
+        var candidates = try ranked(trip, matrix: matrix(), objective: objective, limit: routesPerRound)
         var rounds = 0
         while rounds < maxRounds {
-            let route = edges(trip, choice: result.choice, order: result.plan.order)
+            let route = edges(trip, choice: candidates[0].choice, order: candidates[0].plan.order)
             if route.allSatisfy({ known[$0] != nil }) { break }
-            try await learn(route)
+            try await learn(candidates.flatMap { edges(trip, choice: $0.choice, order: $0.plan.order) })
             rounds += 1
-            result = try best(trip, matrix: matrix(), objective: objective)
+            candidates = try ranked(trip, matrix: matrix(), objective: objective, limit: routesPerRound)
         }
-        // Real legs for the final route and for the user's own order, so the savings are honest.
+        let result = candidates[0]
+        // Real legs for the user's own order too, so the savings are honest.
         let original = Array(1...trip.candidates.count)
-        try await learn(edges(trip, choice: result.choice, order: result.plan.order)
-                        + edges(trip, choice: result.choice, order: original))
+        try await learn(edges(trip, choice: result.choice, order: original))
         let full = matrix()
         let nodes = [0] + result.choice + (trip.endNode.map { [$0] } ?? [])
         let sub = nodes.map { i in nodes.map { j in i == j ? Leg.zero : full[i][j] } }
         let plan = try Plan(matrix: sub, fixedEnd: trip.fixedEnd, objective: objective,
                             lockFirst: trip.lockFirst, lockLast: trip.lockLast, windows: trip.windows,
                             requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter)
-        return FlexibleResult(choice: result.choice, plan: plan, matrix: sub, lookups: known.count)
+        let samples = known.map { (straightMiles: straightMiles($0.key.from, $0.key.to), real: $0.value) }
+        return FlexibleOutcome(result: FlexibleResult(choice: result.choice, plan: plan, matrix: sub, lookups: known.count),
+                               known: known, calibration: .learned(samples), rounds: rounds)
     }
+}
+
+/// Everything learned while solving, kept so other location picks can be compared without new lookups.
+public struct FlexibleOutcome {
+    public let result: FlexibleResult
+    public let known: [RouteEdges.Edge: Leg]
+    public let calibration: FlexibleRoute.Calibration
+    public let rounds: Int
 }
