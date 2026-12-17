@@ -40,8 +40,11 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - TestFlight: Family external group has Aaron Simmerman and Curtis Bonham, 0 builds. Owner Testing internal group has build 4.1.
 - AdMob (owner approved banner on Home only, with Google consent message): app "Uncubicle Route Planner" added, app ID `ca-app-pub-8024879537999535~6064975074`, Home Banner unit `ca-app-pub-8024879537999535/7929041886`. No privacy messages exist yet in the AdMob account.
 
+- Simulator screenshots ([run 50002376287](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50002376287)) matched the mockup in light and dark. Fixed the end pin covering the start pin on round trips. [PR #2](https://github.com/theuncubicle-hub/project-route-ios/pull/2) merged after [CI](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50004836529) passed.
+- [TestFlight 6.1](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50005346739) uploaded (external allowed). No compliance prompt. Added to Owner Testing (Testing) and Family (Waiting for Beta App Review). Beta review notes and What to Test updated for the new screens.
+
 ### Next steps
 
-1. Review screenshots, merge the redesign to main, upload to TestFlight, assign to Family and submit for Beta App Review.
+1. When Beta App Review approves 6.1, Aaron and Curtis get the invite automatically. Collect feedback.
 2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
 3. Device checklist in VALIDATION.md.
