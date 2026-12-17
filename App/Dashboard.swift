@@ -12,6 +12,7 @@ struct Dashboard: View {
     @State private var roads = RoadService()
     @State private var start: Place?
     @State private var stops: [Place] = []
+    @State private var windows: [UUID: ArrivalWindow] = [:]
     @State private var end: Place?
     @State private var ending = "Choose end"
     @State private var search: SearchRole?
@@ -99,12 +100,25 @@ struct Dashboard: View {
     private var itinerary: some View {
         Section("Original order") {
             ForEach(stops) { place in
-                VStack(alignment: .leading) {
-                    Text(place.name)
-                    Text(place.item.placemark.title ?? "").font(.caption).foregroundStyle(.secondary)
+                StopOptions(place: place, window: Binding(
+                    get: { windows[place.id] },
+                    set: { value in
+                        invalidate()
+                        windows[place.id] = value
+                        if value != nil { objective = .time }
+                    }
+                )) {
+                    invalidate()
+                    stops.removeAll { $0.id == place.id }
+                    stops.append(place)
+                    last = true
                 }
             }
-            .onDelete { offsets in invalidate(); stops.remove(atOffsets: offsets) }
+            .onDelete { offsets in
+                invalidate()
+                for index in offsets { windows[stops[index].id] = nil }
+                stops.remove(atOffsets: offsets)
+            }
             .onMove { from, to in invalidate(); stops.move(fromOffsets: from, toOffset: to) }
             Button("Add stop", systemImage: "plus.circle") { search = .stop }
             Toggle("Keep first stop", isOn: $first)
@@ -116,6 +130,10 @@ struct Dashboard: View {
         Section {
             Picker("Minimize", selection: $objective) {
                 ForEach(Plan.Objective.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .disabled(!windows.isEmpty)
+            if !windows.isEmpty {
+                Text("Arrival windows use elapsed time, including waits, for up to 15 stops. Departure is assumed at calculation completion.")
             }
             DisclosureGroup("Fuel preferences") {
                 LabeledContent("Miles per gallon") {
@@ -147,6 +165,11 @@ struct Dashboard: View {
 
     private func calculate() {
         invalidate()
+        guard windows.isEmpty || stops.count <= 15 else {
+            status = "Scheduled routes support up to 15 stops. Reduce stops or remove time windows."
+            return
+        }
+        let schedule = windows
         let points = pins
         let fixed = end != nil
         let goal = objective, keepFirst = first, keepLast = last
@@ -157,9 +180,18 @@ struct Dashboard: View {
                     status = "Checking roads · \(done) of \(count)"
                 }
                 try Task.checkCancellation()
+                let departure = Date()
+                var times: [Int: ClosedRange<Double>] = [:]
+                for (index, place) in points.enumerated() {
+                    if let window = schedule[place.id] {
+                        let startTime = window.earliest.timeIntervalSince(departure)
+                        times[index] = startTime...window.latest.timeIntervalSince(departure)
+                    }
+                }
+                let constraints = times
                 let result = try await Task.detached(priority: .userInitiated) {
                     try Plan(matrix: matrix, fixedEnd: fixed, objective: goal,
-                             lockFirst: keepFirst, lockLast: keepLast)
+                             lockFirst: keepFirst, lockLast: keepLast, windows: constraints)
                 }.value
                 try Task.checkCancellation()
                 plan = result
@@ -167,7 +199,7 @@ struct Dashboard: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 if error is OptimizationError {
-                    status = "No route found. Check stops and locks."
+                    status = "No route found. Check stops, timing and locks."
                 } else if (error as? MKError)?.code == .loadingThrottled {
                     status = "Apple Maps request limit reached. Try again in a minute."
                 } else {
@@ -184,10 +216,10 @@ private struct Summary: View {
     let price: Double
 
     var body: some View {
-        Section(plan.approximate ? "Estimated drive · approximate order" : "Estimated drive") {
+        Section(plan.approximate ? "Estimated trip · approximate order" : "Estimated trip") {
             metrics(plan.estimate)
             if let original = plan.original {
-                DisclosureGroup("Original drive estimate") { metrics(original) }
+                DisclosureGroup("Original trip estimate") { metrics(original) }
                 Text("Savings · negative values indicate an increase").font(.caption)
                 metrics(Leg(seconds: original.seconds - plan.estimate.seconds, miles: original.miles - plan.estimate.miles))
             } else {

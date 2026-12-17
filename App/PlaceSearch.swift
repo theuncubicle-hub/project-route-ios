@@ -5,14 +5,34 @@ struct PlaceSearch: View {
     let title: String
     let select: (Place) -> Void
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("preferredStore") private var preferredStore = ""
     @State private var query = ""
     @State private var results: [Place] = []
     @State private var status = "Enter a name or address and tap Search."
+    @State private var searchQuery = ""
     @State private var search: MKLocalSearch?
 
     var body: some View {
         NavigationStack {
             List {
+                if title == "Add stop" {
+                    Section("Preferred store") {
+                        if !preferredStore.isEmpty {
+                            Button("Search for " + preferredStore) {
+                                query = preferredStore
+                                Task { @MainActor in
+                                    await Task.yield()
+                                    runSearch()
+                                }
+                            }
+                            Button("Forget store", role: .destructive) { preferredStore = "" }
+                        }
+                        if !results.isEmpty {
+                            Button("Remember this search on this device") { preferredStore = query }
+                        }
+                        Text("Choose a result to confirm, or search for alternatives.").font(.caption)
+                    }
+                }
                 if results.isEmpty { Text(status).foregroundStyle(.secondary) }
                 ForEach(results) { place in
                     Button {
@@ -30,6 +50,7 @@ struct PlaceSearch: View {
             .searchable(text: $query, prompt: "Store, place or address")
             .onSubmit(of: .search) { runSearch() }
             .onChange(of: query) {
+                guard searchQuery != query || search == nil else { return }
                 search?.cancel()
                 search = nil
                 results = []
@@ -43,6 +64,7 @@ struct PlaceSearch: View {
     private func runSearch() {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         search?.cancel()
+        searchQuery = query
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         let current = MKLocalSearch(request: request)
