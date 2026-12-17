@@ -1,6 +1,7 @@
 import GoogleMobileAds
 import SwiftUI
 import UIKit
+import UserMessagingPlatform
 
 /// Google consent (UMP) and the single Home banner. Ads are requested only after consent allows it,
 /// and never on the route or navigation screens. No tracking permission (ATT) is requested.
