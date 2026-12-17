@@ -32,7 +32,7 @@ public struct Plan {
     public init(matrix: [[Leg]], fixedEnd: Bool, objective: Objective,
                 lockFirst: Bool = false, lockLast: Bool = false,
                 windows: [Int: ClosedRange<Double>] = [:], nearby: [Int]? = nil,
-                requiredBefore: [Int: Set<Int>] = [:]) throws {
+                requiredBefore: [Int: Set<Int>] = [:], directlyAfter: [Int: Int] = [:]) throws {
         let n = matrix.count - (fixedEnd ? 2 : 1)
         guard n > 0, matrix.allSatisfy({ row in
             row.count == matrix.count && row.allSatisfy { $0.seconds >= 0 && $0.miles >= 0 }
@@ -72,25 +72,31 @@ public struct Plan {
         /// True when every stop comes after the stops it must follow.
         func respectsOrder(_ stops: [Int]) -> Bool {
             var seen = Set<Int>()
-            for stop in stops {
+            for (position, stop) in stops.enumerated() {
                 guard (requiredBefore[stop] ?? []).isSubset(of: seen) else { return false }
+                if let previous = directlyAfter[stop], position == 0 || stops[position - 1] != previous { return false }
                 seen.insert(stop)
             }
             return true
         }
+        let successor = Dictionary(uniqueKeysWithValues: directlyAfter.map { ($0.value, $0.key) })
 
         original = total(input)
         approximate = n > 15
         if n <= 15 {
             order = try Optimizer.order(cost: costs, stopCount: n, fixedEnd: fixedEnd, windows: windows,
-                                        requiredBefore: requiredBefore)
+                                        requiredBefore: requiredBefore, directlyAfter: directlyAfter)
         } else {
             // Nearest neighbor with a reserved last stop and input-order fallback.
             var pool = lockLast ? Array(input.dropLast()) : input
             var path = [0]
             while let from = path.last {
                 let visited = Set(path)
-                let ready = pool.indices.filter { (requiredBefore[pool[$0]] ?? []).isSubset(of: visited) }
+                var ready = pool.indices.filter {
+                    (requiredBefore[pool[$0]] ?? []).isSubset(of: visited)
+                        && (directlyAfter[pool[$0]] == nil || directlyAfter[pool[$0]] == from)
+                }
+                if let next = successor[from], let forced = pool.firstIndex(of: next) { ready = [forced] }
                 guard let index = ready.min(by: { costs[from][pool[$0]] < costs[from][pool[$1]] }) else { break }
                 path.append(pool.remove(at: index))
             }

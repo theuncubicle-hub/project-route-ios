@@ -2,76 +2,122 @@ import MapKit
 import RouteCore
 
 struct Place: Identifiable {
-    let id = UUID()
+    let id: UUID
     let item: MKMapItem
     var name: String { item.name ?? item.placemark.title ?? "Selected place" }
     var coordinate: CLLocationCoordinate2D { item.placemark.coordinate }
+
+    init(item: MKMapItem, id: UUID = UUID()) {
+        self.item = item
+        self.id = id
+    }
 }
 
+/// Drive times from Apple Maps, asked for sparingly.
+/// Apple limits how many directions requests an app may make per minute, so every request
+/// (drive times and map lines) goes through one gate, and answers are cached for five minutes.
 @MainActor
 final class RoadService {
-    private struct Pair: Hashable {
-        let from: UUID
-        let to: UUID
+    private struct Key: Hashable {
+        let from: String
+        let to: String
     }
-    private var cache: [Pair: (Date, Leg)] = [:]
+    private var cache: [Key: (Date, Leg)] = [:]
     private var active: MKDirections?
-    private var nextRequest = Date.distantPast
+    private var recent: [Date] = []
+
+    /// Spacing between requests, and how many may run in any 60 seconds.
+    private let spacing = 1.0
+    private let perMinute = 45
 
     func cancel() { active?.cancel() }
 
-    func matrix(_ places: [Place], fixedEnd: Bool, lockFirst: Bool, lockLast: Bool,
-                requiredBefore: [Int: Set<Int>] = [:],
-                progress: (Int, Int) -> Void) async throws -> ([[Leg]], [Int]?) {
-        let count = places.count
-        let stops = count - (fixedEnd ? 2 : 1)
-        var result = Array(repeating: Array(repeating: Leg.missing, count: count), count: count)
-        cache = cache.filter { $0.value.0.timeIntervalSinceNow > -300 }
-        let locations = places.map { CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
-        let pairs = RouteEdges.requests(stops: stops, fixedEnd: fixedEnd, lockFirst: lockFirst, lockLast: lockLast,
-                                        requiredBefore: requiredBefore) {
-            locations[$0].distance(from: locations[$1])
-        }
-        for (completed, pair) in pairs.enumerated() {
-            let i = pair.from, j = pair.to
+    private static func key(_ item: MKMapItem) -> String {
+        let c = item.placemark.coordinate
+        return String(format: "%.5f,%.5f", c.latitude, c.longitude)
+    }
+
+    /// A quick straight-line guess, kept on the low side so real drive times are only looked up for promising routes.
+    nonisolated static func estimate(_ a: MKMapItem, _ b: MKMapItem) -> Leg {
+        let from = CLLocation(latitude: a.placemark.coordinate.latitude, longitude: a.placemark.coordinate.longitude)
+        let to = CLLocation(latitude: b.placemark.coordinate.latitude, longitude: b.placemark.coordinate.longitude)
+        let miles = from.distance(from: to) / 1609.344 * 1.15
+        return Leg(seconds: miles / 50 * 3600, miles: miles)
+    }
+
+    /// Waits for a free slot under Apple's limit.
+    private func waitTurn() async throws {
+        while true {
             try Task.checkCancellation()
-            progress(completed, pairs.count)
-            let a = places[i], b = places[j]
-            let key = Pair(from: a.id, to: b.id)
-            if a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude {
-                result[i][j] = .zero
-            } else if let cached = cache[key] {
-                result[i][j] = cached.1
-            } else {
-                if nextRequest > Date() {
-                    try await Task.sleep(for: .seconds(max(0, nextRequest.timeIntervalSinceNow)))
-                }
-                try Task.checkCancellation()
+            let now = Date()
+            recent = recent.filter { now.timeIntervalSince($0) < 60 }
+            var wait = 0.0
+            if let last = recent.last { wait = max(wait, spacing - now.timeIntervalSince(last)) }
+            if recent.count >= perMinute, let oldest = recent.first { wait = max(wait, 60 - now.timeIntervalSince(oldest)) }
+            if wait <= 0 { recent.append(now); return }
+            try await Task.sleep(for: .seconds(wait))
+        }
+    }
+
+    /// Drive legs for the requested node pairs. Unreachable pairs come back as `.missing`.
+    func legs(_ edges: [RouteEdges.Edge], items: [MKMapItem], progress: (Int) -> Void) async throws -> [RouteEdges.Edge: Leg] {
+        cache = cache.filter { $0.value.0.timeIntervalSinceNow > -300 }
+        var found: [RouteEdges.Edge: Leg] = [:]
+        for edge in edges {
+            try Task.checkCancellation()
+            let a = items[edge.from], b = items[edge.to]
+            let key = Key(from: Self.key(a), to: Self.key(b))
+            if key.from == key.to {
+                found[edge] = .zero
+                continue
+            }
+            if let cached = cache[key] {
+                found[edge] = cached.1
+                continue
+            }
+            var attempts = 0
+            while true {
+                try await waitTurn()
                 let request = MKDirections.Request()
-                request.source = a.item
-                request.destination = b.item
+                request.source = a
+                request.destination = b
                 request.transportType = .automobile
                 let directions = MKDirections(request: request)
                 active = directions
-                nextRequest = Date().addingTimeInterval(1.5)
                 do {
                     let eta = try await directions.calculateETA()
-                    try Task.checkCancellation()
                     let leg = Leg(seconds: eta.expectedTravelTime, miles: eta.distance / 1609.344)
-                    result[i][j] = leg
+                    found[edge] = leg
                     cache[key] = (Date(), leg)
+                    progress(1)
+                    break
                 } catch let error as MKError where error.code == .directionsNotFound {
-                    result[i][j] = .missing
-                } catch let error as MKError where error.code == .loadingThrottled {
-                    nextRequest = Date().addingTimeInterval(60)
-                    throw error
+                    found[edge] = .missing
+                    break
+                } catch let error as MKError where error.code == .loadingThrottled && attempts == 0 {
+                    // Apple asked us to slow down: pause once, then try again.
+                    attempts += 1
+                    try await Task.sleep(for: .seconds(15))
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Busy or brief server hiccups: back off and retry before giving up.
+                    guard attempts < 2, !Task.isCancelled else { throw error }
+                    attempts += 1
+                    try await Task.sleep(for: .seconds(attempts == 1 ? 2 : 5))
                 }
             }
         }
-        let nearby = stops > 15 ? RouteEdges.nearbyOrder(stops: stops, lockFirst: lockFirst, lockLast: lockLast,
-                                                        requiredBefore: requiredBefore) {
-            locations[$0].distance(from: locations[$1])
-        } : nil
-        return (result, nearby)
+        return found
+    }
+
+    /// The drawn road line for one leg of the chosen route.
+    func line(from a: MKMapItem, to b: MKMapItem) async -> MKPolyline? {
+        guard (try? await waitTurn()) != nil else { return nil }
+        let request = MKDirections.Request()
+        request.source = a
+        request.destination = b
+        request.transportType = .automobile
+        return try? await MKDirections(request: request).calculate().routes.first?.polyline
     }
 }

@@ -6,9 +6,11 @@ public enum OptimizationError: Error { case invalidMatrix, tooManyStops, noRoute
 /// Matrix indexes: start = 0, stops = 1...stopCount, optional end = stopCount + 1.
 public enum Optimizer {
     /// `requiredBefore[j]` lists stops that must be visited before stop `j` (e.g. pick up before drop off).
+    /// `directlyAfter[j] = i` means stop `j` must come immediately after stop `i`, with nothing between.
     public static func order(cost: [[Double]], stopCount n: Int, fixedEnd: Bool,
                              windows: [Int: ClosedRange<Double>] = [:],
-                             requiredBefore: [Int: Set<Int>] = [:]) throws -> [Int] {
+                             requiredBefore: [Int: Set<Int>] = [:],
+                             directlyAfter: [Int: Int] = [:]) throws -> [Int] {
         guard n >= 0, n <= 15 else { throw OptimizationError.tooManyStops }
         let size = n + 1 + (fixedEnd ? 1 : 0)
         guard cost.count == size, cost.allSatisfy({ $0.count == size && $0.allSatisfy { !$0.isNaN && $0 >= 0 } }) else { throw OptimizationError.invalidMatrix }
@@ -16,6 +18,8 @@ public enum Optimizer {
         guard requiredBefore.allSatisfy({ key, value in
             key > 0 && key <= n && value.allSatisfy { $0 > 0 && $0 <= n && $0 != key }
         }) else { throw OptimizationError.invalidMatrix }
+        guard directlyAfter.allSatisfy({ $0.key > 0 && $0.key <= n && $0.value > 0 && $0.value <= n && $0.key != $0.value }),
+              Set(directlyAfter.values).count == directlyAfter.count else { throw OptimizationError.invalidMatrix }
         // With time costs, earlier arrival dominates because waiting is allowed.
         func arrival(_ time: Double, at index: Int) -> Double {
             guard let window = windows[index] else { return time }
@@ -28,16 +32,27 @@ public enum Optimizer {
         let count = 1 << n
         // Bit mask of the stops that must already be visited before each stop.
         let needs: [Int] = (0..<n).map { j in
-            (requiredBefore[j + 1] ?? []).reduce(0) { $0 | (1 << ($1 - 1)) }
+            var stops = requiredBefore[j + 1] ?? []
+            if let previous = directlyAfter[j + 1] { stops.insert(previous) }
+            return stops.reduce(0) { $0 | (1 << ($1 - 1)) }
+        }
+        // Zero-based required predecessor / successor, or -1.
+        var pred = Array(repeating: -1, count: n)
+        var succ = Array(repeating: -1, count: n)
+        for (then, first) in directlyAfter {
+            pred[then - 1] = first - 1
+            succ[first - 1] = then - 1
         }
         var dp = Array(repeating: Double.infinity, count: count * n)
         var parent = Array(repeating: -1, count: count * n)
-        for j in 0..<n where needs[j] == 0 { dp[(1 << j) * n + j] = arrival(cost[0][j + 1], at: j + 1) }
+        for j in 0..<n where needs[j] == 0 && pred[j] < 0 { dp[(1 << j) * n + j] = arrival(cost[0][j + 1], at: j + 1) }
         for mask in 1..<count {
             for j in 0..<n where mask & (1 << j) != 0 {
                 let previous = mask ^ (1 << j)
                 if previous == 0 || previous & needs[j] != needs[j] { continue }
                 for k in 0..<n where previous & (1 << k) != 0 {
+                    if pred[j] >= 0 && pred[j] != k { continue }
+                    if succ[k] >= 0 && succ[k] != j { continue }
                     let candidate = arrival(dp[previous * n + k] + cost[k + 1][j + 1], at: j + 1)
                     if candidate < dp[mask * n + j] {
                         dp[mask * n + j] = candidate

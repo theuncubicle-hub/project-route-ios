@@ -107,7 +107,8 @@ struct RoutinesView: View {
         }
         .navigationTitle("Routines")
         .sheet(item: Binding(get: { searching.map(SearchText.init) }, set: { searching = $0?.id })) { item in
-            PlaceSearch(title: "Add Stop", initialQuery: item.id) { trip.addStop($0) }
+            PlaceSearch(title: "Add Stop", initialQuery: item.id,
+                        selectFlexible: { trip.addStop($0, flexible: $1) }) { trip.addStop($0) }
         }
     }
 

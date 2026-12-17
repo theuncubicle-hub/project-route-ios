@@ -17,7 +17,10 @@ enum DemoTrip {
         trip.addStop(place("Costco", 38.9196, -104.8162))
         trip.addStop(place("Home Depot", 38.8730, -104.7180))
         trip.addStop(place("Walmart", 38.8945, -104.7595))
-        trip.addStop(place("Gas Station", 38.8580, -104.8000))
+        let gas = place("Gas Station", 38.8580, -104.8000)
+        trip.addStop(gas, flexible: FlexibleStop(label: "gas station", pool: [
+            gas.item, place("Gas Station", 38.8350, -104.8230).item, place("Gas Station", 38.9100, -104.7700).item,
+        ]))
         trip.setEnd(.start)
         if screen == "editor", let pinned = trip.stops.first(where: { $0.name == "Walmart" }) {
             trip.goLast(pinned)
@@ -32,7 +35,7 @@ enum DemoTrip {
 
     /// Sample sentence for the Plan by Voice screenshot (no microphone in the simulator).
     static var spoken: String {
-        screen == "voice" ? "Grab a coffee at Starbucks and drop it off at City Hall, then I still need Walmart and Costco." : ""
+        screen == "voice" ? "Grab a coffee and drop it off at City Hall, then I still need Walmart and Costco." : ""
     }
 }
 #endif

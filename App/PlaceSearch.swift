@@ -41,6 +41,9 @@ struct PlaceSearch: View {
     var initialQuery = ""
     /// Results are ranked by distance from here (the trip start), else from the device's last known location.
     var near: CLLocationCoordinate2D?
+    /// When set, a chain or kind of place ("Starbucks", "coffee") can be added as "any location":
+    /// the optimizer then picks the one that fits the route best.
+    var selectFlexible: ((Place, FlexibleStop) -> Void)? = nil
     let select: (Place) -> Void
 
     @StateObject private var voice = VoiceInput()
@@ -209,8 +212,24 @@ struct PlaceSearch: View {
         .background(.bar)
     }
 
+    private var flexibleOption: FlexibleStop? {
+        guard selectFlexible != nil else { return nil }
+        return PlaceLookup.flexibleOption(query: resultsFor, items: results.map(\.item), near: reference, anyOfType: false)
+    }
+
     private var resultsSection: some View {
         Section {
+            if let option = flexibleOption, let selectFlexible {
+                Button {
+                    recentPlaces = PlaceBook.adding(Place(item: option.pool[0]).saved, to: recentPlaces)
+                    selectFlexible(Place(item: option.pool[0]), option)
+                    dismiss()
+                } label: {
+                    row("Any \(option.label)", "Best one on your route · \(option.pool.count) nearby",
+                        systemImage: "sparkle.magnifyingglass")
+                }
+                .accessibilityHint("TidyRoute picks the location that saves the most time")
+            }
             ForEach(results) { place in
                 Button { choose(place) } label: {
                     HStack {

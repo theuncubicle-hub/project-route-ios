@@ -28,9 +28,20 @@ enum SetupStep {
 }
 
 /// "Visit `first` before `then`", e.g. pick up a coffee before dropping it off.
+/// Back-to-back means nothing else may come between them (the coffee stays hot).
 struct OrderRule: Hashable {
     let first: UUID
     let then: UUID
+    var backToBack = true
+}
+
+/// A stop that may use any of several locations: "any Starbucks" or "any coffee shop".
+/// The optimizer picks the one that fits the route best; the stop's place shows the current pick.
+struct FlexibleStop {
+    /// What the user asked for, e.g. "Starbucks" or "coffee shop".
+    let label: String
+    /// Possible locations, nearest first.
+    let pool: [MKMapItem]
 }
 
 /// One row of the optimized timeline: the leg that arrives at `place`.
@@ -56,6 +67,7 @@ final class TripStore {
     private(set) var lockFirst = false
     private(set) var lockLast = false
     private(set) var rules: [OrderRule] = []
+    private(set) var flexible: [UUID: FlexibleStop] = [:]
 
     private(set) var plan: Plan?
     private(set) var timeline: [TimelineStop] = []
@@ -68,6 +80,8 @@ final class TripStore {
     var replanOffer = false
 
     var isCalculating: Bool { task != nil }
+    /// True while a new plan is being found and the previous one is still on screen (dimmed).
+    var isRefreshing: Bool { isCalculating && plan != nil }
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var linesTask: Task<Void, Never>?
@@ -137,7 +151,8 @@ final class TripStore {
         edited(replan: true)
     }
 
-    func addStop(_ place: Place) {
+    func addStop(_ place: Place, flexible option: FlexibleStop? = nil) {
+        if let option, option.pool.count > 1 { flexible[place.id] = option }
         if lockLast && !stops.isEmpty {
             stops.insert(place, at: stops.count - 1)
         } else {
@@ -152,6 +167,7 @@ final class TripStore {
         for index in offsets {
             let id = stops[index].id
             windows[id] = nil
+            flexible[id] = nil
             rules.removeAll { $0.first == id || $0.then == id }
         }
         stops.remove(atOffsets: offsets)
@@ -198,6 +214,12 @@ final class TripStore {
 
     func stop(_ id: UUID) -> Place? { stops.first { $0.id == id } }
 
+    /// "Any coffee" for a flexible stop, else the place name.
+    func displayName(_ id: UUID) -> String {
+        if let option = flexible[id] { return "any " + option.label }
+        return stop(id)?.name ?? ""
+    }
+
     /// Stops this one must come after.
     func mustFollow(_ place: Place) -> [Place] {
         rules.filter { $0.then == place.id }.compactMap { stop($0.first) }
@@ -222,12 +244,17 @@ final class TripStore {
         return false
     }
 
-    func addRule(first: Place, then: Place) {
+    /// Whether `first` could still be joined back-to-back with `then`: a stop can be directly followed
+    /// by only one stop, and directly preceded by only one.
+    func canLinkBackToBack(first: Place, then: Place) -> Bool {
+        !rules.contains { $0.backToBack && (($0.first == first.id && $0.then != then.id) || ($0.then == then.id && $0.first != first.id)) }
+    }
+
+    func addRule(first: Place, then: Place, backToBack: Bool = true) {
         guard !wouldConflict(first: first, then: then) else { return }
-        rules.removeAll { $0.first == then.id && $0.then == first.id }
-        if !rules.contains(OrderRule(first: first.id, then: then.id)) {
-            rules.append(OrderRule(first: first.id, then: then.id))
-        }
+        rules.removeAll { ($0.first == then.id && $0.then == first.id) || ($0.first == first.id && $0.then == then.id) }
+        rules.append(OrderRule(first: first.id, then: then.id,
+                               backToBack: backToBack && canLinkBackToBack(first: first, then: then)))
         // Pins that the rule would contradict give way to the rule.
         if isFirst(then) { lockFirst = false }
         if isLast(first) { lockLast = false }
@@ -235,8 +262,34 @@ final class TripStore {
     }
 
     func removeRule(_ rule: OrderRule) {
-        rules.removeAll { $0 == rule }
+        rules.removeAll { $0.first == rule.first && $0.then == rule.then }
         edited(replan: true, always: true)
+    }
+
+    /// Switch a rule between back-to-back and "anytime before".
+    func toggleBackToBack(_ rule: OrderRule) {
+        guard let index = rules.firstIndex(where: { $0.first == rule.first && $0.then == rule.then }) else { return }
+        if rules[index].backToBack {
+            rules[index].backToBack = false
+        } else if let first = stop(rule.first), let then = stop(rule.then), canLinkBackToBack(first: first, then: then) {
+            rules[index].backToBack = true
+        } else {
+            return
+        }
+        edited(replan: true, always: true)
+    }
+
+    /// Lock a flexible stop to its current location.
+    func lockLocation(_ place: Place) {
+        flexible[place.id] = nil
+        edited(replan: true)
+    }
+
+    /// Let a stop use any location from `option` again.
+    func makeFlexible(_ place: Place, _ option: FlexibleStop) {
+        guard option.pool.count > 1 else { return }
+        flexible[place.id] = option
+        edited(replan: true)
     }
 
     func letAppDecide(_ place: Place) {
@@ -266,12 +319,20 @@ final class TripStore {
         edited(replan: false)
     }
 
+    /// From the route screen: switch Time / Distance / Fuel and re-optimize right away.
+    func switchObjective(_ value: Plan.Objective) {
+        guard value != objective else { return }
+        objective = value
+        if canPlan { calculate(keepVisible: plan != nil) } else { edited(replan: false) }
+    }
+
     func clear() {
         invalidate()
         start = nil
         stops = []
         windows = [:]
         rules = []
+        flexible = [:]
         end = nil
         endKind = nil
         lockFirst = false
@@ -291,9 +352,9 @@ final class TripStore {
         }
         if endKind != .open && end == nil { endKind = nil }
         rules = (saved.order ?? []).compactMap { pair in
-            guard pair.count == 2, stops.indices.contains(pair[0]), stops.indices.contains(pair[1]),
+            guard pair.count >= 2, stops.indices.contains(pair[0]), stops.indices.contains(pair[1]),
                   pair[0] != pair[1] else { return nil }
-            return OrderRule(first: stops[pair[0]].id, then: stops[pair[1]].id)
+            return OrderRule(first: stops[pair[0]].id, then: stops[pair[1]].id, backToBack: pair.count > 2 && pair[2] == 1)
         }
     }
 
@@ -306,7 +367,7 @@ final class TripStore {
             order: rules.compactMap { rule in
                 guard let a = stops.firstIndex(where: { $0.id == rule.first }),
                       let b = stops.firstIndex(where: { $0.id == rule.then }) else { return nil }
-                return [a, b]
+                return [a, b, rule.backToBack ? 1 : 0]
             }
         )
     }
@@ -328,7 +389,7 @@ final class TripStore {
 
     func cancel() { invalidate() }
 
-    private func invalidate() {
+    private func invalidate(keepVisible: Bool = false) {
         replanOffer = false
         failure = nil
         task?.cancel()
@@ -336,15 +397,18 @@ final class TripStore {
         roads.cancel()
         task = nil
         linesTask = nil
-        plan = nil
-        timeline = []
-        routeLines = []
+        if !keepVisible {
+            plan = nil
+            timeline = []
+            routeLines = []
+        }
         status = nil
         progress = nil
     }
 
-    func calculate() {
-        invalidate()
+    /// `keepVisible` leaves the current route on screen until the new one is ready.
+    func calculate(keepVisible: Bool = false) {
+        invalidate(keepVisible: keepVisible)
         guard canPlan, let start else {
             status = missing
             return
@@ -353,48 +417,81 @@ final class TripStore {
             status = "Trips with arrival times support up to 15 stops. Remove a stop or an arrival time."
             return
         }
-        let points = [start] + stops + [end].compactMap { $0 }
         let fixed = end != nil
         let goal = objective, keepFirst = lockFirst, keepLast = lockLast
         let schedule = windows
-        // Matrix index of each stop is its position in `points`.
+
+        // Nodes for the road lookups: the start, every possible location of every stop, then the end.
+        var items: [MKMapItem] = [start.item]
+        var candidates: [[Int]] = []
+        let anchors = ([start] + stops.filter { flexible[$0.id] == nil } + [end].compactMap { $0 }).map {
+            CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
+        }
+        for stop in stops {
+            var options = [stop.item]
+            if let option = flexible[stop.id] {
+                // Keep the three locations closest to the rest of the trip.
+                func nearness(_ item: MKMapItem) -> Double {
+                    let here = CLLocation(latitude: item.placemark.coordinate.latitude,
+                                          longitude: item.placemark.coordinate.longitude)
+                    return anchors.map { $0.distance(from: here) }.min() ?? 0
+                }
+                options = Array(option.pool.sorted { nearness($0) < nearness($1) }.prefix(3))
+            }
+            candidates.append(options.map { item in items.append(item); return items.count - 1 })
+        }
+        if let end { items.append(end.item) }
+
+        // Rules use stop numbers 1...n.
         var before: [Int: Set<Int>] = [:]
+        var directly: [Int: Int] = [:]
         for rule in rules {
-            if let a = stops.firstIndex(where: { $0.id == rule.first }),
-               let b = stops.firstIndex(where: { $0.id == rule.then }) {
+            guard let a = stops.firstIndex(where: { $0.id == rule.first }),
+                  let b = stops.firstIndex(where: { $0.id == rule.then }) else { continue }
+            if rule.backToBack, directly[b + 1] == nil, !directly.values.contains(a + 1) {
+                directly[b + 1] = a + 1
+            } else {
                 before[b + 1, default: []].insert(a + 1)
             }
         }
-        let order = before
+        let leaving = Date()
+        var times: [Int: ClosedRange<Double>] = [:]
+        for (index, stop) in stops.enumerated() {
+            if let window = schedule[stop.id] {
+                times[index + 1] = window.earliest.timeIntervalSince(leaving)...window.latest.timeIntervalSince(leaving)
+            }
+        }
+        let trip = FlexibleTrip(candidates: candidates, nodeCount: items.count, fixedEnd: fixed,
+                                lockFirst: keepFirst, lockLast: keepLast,
+                                requiredBefore: before, directlyAfter: directly, windows: times)
+        let nodes = items
+        let constraints = times
         progress = "Checking roads…"
         task = Task { @MainActor in
             defer { if !Task.isCancelled { task = nil; progress = nil } }
             do {
-                let (matrix, nearby) = try await roads.matrix(points, fixedEnd: fixed, lockFirst: keepFirst, lockLast: keepLast,
-                                                              requiredBefore: order) { done, count in
-                    self.progress = "Checking roads · \(done) of \(count)"
-                }
-                try Task.checkCancellation()
-                let leaving = Date()
-                var times: [Int: ClosedRange<Double>] = [:]
-                for (index, place) in points.enumerated() {
-                    if let window = schedule[place.id] {
-                        times[index] = window.earliest.timeIntervalSince(leaving)...window.latest.timeIntervalSince(leaving)
+                var checked = 0
+                let result = try await FlexibleRoute.solve(trip, objective: goal, estimate: { i, j in
+                    RoadService.estimate(nodes[i], nodes[j])
+                }, fetch: { edges in
+                    try await self.roads.legs(edges, items: nodes) { count in
+                        checked += count
+                        self.progress = "Checking roads · \(checked)"
                     }
-                }
-                let constraints = times
-                let result = try await Task.detached(priority: .userInitiated) {
-                    try Plan(matrix: matrix, fixedEnd: fixed, objective: goal,
-                             lockFirst: keepFirst, lockLast: keepLast, windows: constraints, nearby: nearby,
-                             requiredBefore: order)
-                }.value
+                })
                 try Task.checkCancellation()
+                // Flexible stops take the location the optimizer picked; they stay flexible for the next plan.
+                for (index, node) in result.choice.enumerated() where flexible[stops[index].id] != nil {
+                    stops[index] = Place(item: nodes[node], id: stops[index].id)
+                }
+                let points = [start] + stops + [end].compactMap { $0 }
                 hasPlanned = true
                 departure = leaving
-                plan = result
-                timeline = Self.timeline(matrix: matrix, points: points, order: result.order,
+                plan = result.plan
+                timeline = Self.timeline(matrix: result.matrix, points: points, order: result.plan.order,
                                          fixedEnd: fixed, departure: leaving, windows: constraints)
                 status = nil
+                routeLines = []
                 loadLines([start] + timeline.map(\.place))
             } catch {
                 guard !Task.isCancelled else { return }
@@ -433,16 +530,11 @@ final class TripStore {
             var lines: [MKPolyline] = []
             for (from, to) in zip(path, path.dropFirst()) {
                 guard !Task.isCancelled else { return }
-                let request = MKDirections.Request()
-                request.source = from.item
-                request.destination = to.item
-                request.transportType = .automobile
-                if let route = try? await MKDirections(request: request).calculate().routes.first {
+                if let line = await roads.line(from: from.item, to: to.item) {
                     guard !Task.isCancelled else { return }
-                    lines.append(route.polyline)
+                    lines.append(line)
                     routeLines = lines
                 }
-                try? await Task.sleep(for: .seconds(1.2))
             }
         }
     }

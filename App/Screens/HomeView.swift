@@ -68,7 +68,8 @@ struct HomeView: View {
         .navigationDestination(isPresented: $showRoute) { RouteView() }
         .sheet(item: $adding) { source in
             PlaceSearch(title: "Add Stop", autoVoice: source == .voice, importSource: importSource(source),
-                        initialQuery: demoQuery, near: trip.start?.coordinate) { place in
+                        initialQuery: demoQuery, near: trip.start?.coordinate,
+                        selectFlexible: { trip.addStop($0, flexible: $1) }) { place in
                 trip.addStop(place)
             }
         }

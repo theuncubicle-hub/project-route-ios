@@ -5,13 +5,13 @@ final class SpokenTripTests: XCTestCase {
     func testOwnerExampleKeepsCoffeeBeforeDropOff() {
         let trip = SpokenTrip.parse("I need to go to Dunkin Donuts pick up a coffee, then drop it off to someone at Rocky Mountain Classical and I still have to go to Hobby Lobby and the UPS store")
         XCTAssertEqual(trip.stops, ["Dunkin Donuts", "Rocky Mountain Classical", "Hobby Lobby", "the UPS store"])
-        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1)])
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
     }
 
     func testPickupAndDropOffWithoutThen() {
         let trip = SpokenTrip.parse("Pick up a cake at Safeway and bring it to the church")
         XCTAssertEqual(trip.stops, ["Safeway", "the church"])
-        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1)])
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
     }
 
     func testBeforeAndAfter() {
@@ -33,6 +33,13 @@ final class SpokenTripTests: XCTestCase {
     func testStillNeedAddsStopsWithoutOrder() {
         let trip = SpokenTrip.parse("Grab a coffee at Starbucks and drop it off at City Hall, then I still need Walmart and Costco.")
         XCTAssertEqual(trip.stops, ["Starbucks", "City Hall", "Walmart", "Costco"])
-        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1)])
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
+    }
+
+    /// The owner's real wording, with no pickup words and a coffee shop instead of a brand.
+    func testCoffeeForSomeoneIsLinked() {
+        let trip = SpokenTrip.parse("Grab a coffee and drop it off at Rocky Mountain Classical, and I still need Hobby Lobby and UPS")
+        XCTAssertEqual(trip.stops.first?.lowercased(), "coffee")
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
     }
 }
