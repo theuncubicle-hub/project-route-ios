@@ -24,6 +24,10 @@ python3 Scripts/signing-check.py "$key"
 diagnose() {
   # Emit fixed messages only. Xcode logs contain account details.
   local log="$1"
+  # Redacted error lines only: quoted text, emails, IDs and paths are removed.
+  grep -E 'error:|error\b' "$log" | grep -viE 'warning' | head -12 \
+    | sed -E 's/"[^"]*"/"…"/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/[email]/g; s/\b[A-Z0-9]{10}\b/[id]/g; s#/[^ ]*/#…/#g' \
+    | sed 's/^/  > /' || true
   if grep -Eiq 'no devices|no registered devices' "$log"; then
     echo "::error::Development provisioning requires a registered device"
   elif grep -Eiq 'maximum number|certificate limit|already has a current' "$log"; then
@@ -53,6 +57,7 @@ echo "Archiving unsigned build $build"
 if ! xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$build" archive > "$private/archive.log" 2>&1; then
+  echo "Stage: archive"
   diagnose "$private/archive.log"
   exit 1
 fi
@@ -75,6 +80,7 @@ cat > "$private/options.plist" <<PLIST
 PLIST
 if ! xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$private/options.plist" \
   -exportPath "$private/export" "${auth[@]}" > "$private/export.log" 2>&1; then
+  echo "Stage: export"
   diagnose "$private/export.log"
   exit 1
 fi
