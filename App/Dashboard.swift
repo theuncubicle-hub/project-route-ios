@@ -209,7 +209,7 @@ struct Dashboard: View {
         task = Task { @MainActor in
             defer { if !Task.isCancelled { task = nil } }
             do {
-                let matrix = try await roads.matrix(points, fixedEnd: fixed) { done, count in
+                let (matrix, nearby) = try await roads.matrix(points, fixedEnd: fixed, lockFirst: keepFirst, lockLast: keepLast) { done, count in
                     status = "Checking roads · \(done) of \(count)"
                 }
                 try Task.checkCancellation()
@@ -224,7 +224,7 @@ struct Dashboard: View {
                 let constraints = times
                 let result = try await Task.detached(priority: .userInitiated) {
                     try Plan(matrix: matrix, fixedEnd: fixed, objective: goal,
-                             lockFirst: keepFirst, lockLast: keepLast, windows: constraints)
+                             lockFirst: keepFirst, lockLast: keepLast, windows: constraints, nearby: nearby)
                 }.value
                 try Task.checkCancellation()
                 previousPlan = true

@@ -31,7 +31,7 @@ public struct Plan {
     /// Input order defines the baseline and any locked endpoints.
     public init(matrix: [[Leg]], fixedEnd: Bool, objective: Objective,
                 lockFirst: Bool = false, lockLast: Bool = false,
-                windows: [Int: ClosedRange<Double>] = [:]) throws {
+                windows: [Int: ClosedRange<Double>] = [:], nearby: [Int]? = nil) throws {
         let n = matrix.count - (fixedEnd ? 2 : 1)
         guard n > 0, matrix.allSatisfy({ row in
             row.count == matrix.count && row.allSatisfy { $0.seconds >= 0 && $0.miles >= 0 }
@@ -87,7 +87,13 @@ public struct Plan {
                 guard let value else { return .infinity }
                 return objective == .time ? value.seconds : value.miles
             }
-            order = score(total(candidate)) < score(original) ? candidate : input
+            var best = score(total(candidate)) < score(original) ? candidate : input
+            if let nearby, nearby.sorted() == input,
+               !lockFirst || nearby.first == 1, !lockLast || nearby.last == n,
+               score(total(nearby)) < score(total(best)) {
+                best = nearby
+            }
+            order = best
         }
         guard let result = total(order) else { throw OptimizationError.noRoute }
         estimate = result

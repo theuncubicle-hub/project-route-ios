@@ -32,7 +32,10 @@ final class ReferenceTests: XCTestCase {
                             }
                         }
                         visit(0, indexes, 0)
-                        let plan = try Plan(matrix: matrix, fixedEnd: fixed, objective: .time,
+                        let edges = RouteEdges.requests(stops: count, fixedEnd: fixed, lockFirst: first, lockLast: last) { _, _ in 0 }
+                        var requested = Array(repeating: Array(repeating: Leg.missing, count: size), count: size)
+                        for edge in edges { requested[edge.from][edge.to] = matrix[edge.from][edge.to] }
+                        let plan = try Plan(matrix: requested, fixedEnd: fixed, objective: .time,
                                             lockFirst: first, lockLast: last, windows: [1: 12...100])
                         XCTAssertEqual(plan.estimate.seconds, best)
                         XCTAssertEqual(plan.order.sorted(), indexes)
@@ -42,6 +45,23 @@ final class ReferenceTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testLargeRequestBudgetAndBaseline() throws {
+        let edges = RouteEdges.requests(stops: 40, fixedEnd: true, lockFirst: true, lockLast: true) { _, j in Double(41 - j) }
+        XCTAssertLessThanOrEqual(edges.count, 82)
+        XCTAssertEqual(Set(edges).count, edges.count)
+        for i in 0...40 { XCTAssertTrue(edges.contains(.init(i, i + 1))) }
+        let order = RouteEdges.nearbyOrder(stops: 40, lockFirst: true, lockLast: true) { _, j in Double(41 - j) }
+        XCTAssertEqual(order.first, 1)
+        XCTAssertEqual(order.last, 40)
+        var matrix = Array(repeating: Array(repeating: Leg.missing, count: 42), count: 42)
+        for edge in edges {
+            matrix[edge.from][edge.to] = Leg(seconds: edge.to == edge.from + 1 ? 10 : 1, miles: 1)
+        }
+        let plan = try Plan(matrix: matrix, fixedEnd: true, objective: .time, lockFirst: true, lockLast: true, nearby: order)
+        XCTAssertEqual(plan.order, order)
+        XCTAssertEqual(plan.original?.seconds, 410)
     }
 
     func testRejectsInvalidInput() {
