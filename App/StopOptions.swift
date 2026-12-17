@@ -35,11 +35,11 @@ struct StopRow: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.name)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color(.label))
                     if !place.address.isEmpty {
                         Text(place.address)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(.secondaryLabel))
                             .lineLimit(1)
                     }
                     if let window = trip.windows[place.id] {
@@ -52,7 +52,7 @@ struct StopRow: View {
                 if trip.isFirst(place) { PinTag(text: "First") }
                 if trip.isLast(place) { PinTag(text: "Last") }
                 Image(systemName: "ellipsis.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(.tertiaryLabel))
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())

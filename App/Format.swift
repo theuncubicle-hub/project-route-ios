@@ -40,5 +40,9 @@ extension Place {
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
     }
 
-    var address: String { item.placemark.title ?? "" }
+    /// Street address, or empty when only a country is known (for example, a saved coordinate).
+    var address: String {
+        let title = item.placemark.title ?? ""
+        return title.contains(",") ? title : ""
+    }
 }

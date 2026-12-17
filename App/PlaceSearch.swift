@@ -218,7 +218,7 @@ struct PlaceSearch: View {
                         if let miles = miles(to: place) {
                             Text(miles)
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color(.secondaryLabel))
                                 .monospacedDigit()
                         }
                     }
@@ -241,9 +241,9 @@ struct PlaceSearch: View {
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(.primary)
+                Text(title).foregroundStyle(Color(.label))
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    Text(subtitle).font(.footnote).foregroundStyle(Color(.secondaryLabel)).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
