@@ -21,6 +21,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Use your location as the start of a route when requested.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Speak a destination when you tap the microphone.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Transcribe a destination on this device for review before search.
 schemes:
   ProjectRoute:
     build:

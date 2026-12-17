@@ -4,6 +4,8 @@ import SwiftUI
 struct PlaceSearch: View {
     let title: String
     let select: (Place) -> Void
+    @StateObject private var voice = VoiceInput()
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     @AppStorage("preferredStore") private var preferredStore = ""
     @State private var query = ""
@@ -15,6 +17,18 @@ struct PlaceSearch: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button(voice.active ? "Stop listening" : "Speak destination",
+                           systemImage: voice.active ? "stop.circle.fill" : "mic.circle.fill") {
+                        if voice.active { voice.stop() } else { voice.begin() }
+                    }
+                    .font(.title3.bold())
+                    .buttonStyle(.borderedProminent)
+                    if let message = voice.message { Text(message).font(.caption) }
+                    if !voice.active && !query.isEmpty {
+                        Button("Search for " + query) { runSearch() }
+                    }
+                }
                 if title == "Add stop" {
                     Section("Preferred store") {
                         if !preferredStore.isEmpty {
@@ -57,12 +71,16 @@ struct PlaceSearch: View {
                 status = "Tap Search to find matching places."
             }
             .toolbar { Button("Cancel") { dismiss() } }
-            .onDisappear { search?.cancel() }
+            .onChange(of: voice.transcript) {
+                if !voice.transcript.isEmpty { query = voice.transcript }
+            }
+            .onChange(of: phase) { if phase == .background { voice.stop() } }
+            .onDisappear { search?.cancel(); voice.stop() }
         }
     }
 
     private func runSearch() {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !voice.active, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         search?.cancel()
         searchQuery = query
         let request = MKLocalSearch.Request()
