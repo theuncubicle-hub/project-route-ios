@@ -34,8 +34,8 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 - App: `TripStore.rules: [OrderRule]` (by stop UUID) with `addRule/removeRule/wouldConflict` (cycle check), removed with the stop, saved in `SavedTrip.order` as index pairs. Rule changes re-optimize immediately if a route exists. Stop menu: **Go Here Before… / Go Here After… / Remove "A before B"**; rows show "Before X" / "After X" tags. Pins give way to rules.
 - **Plan by Voice** (Home mic → `VoiceTripSheet`): speak the whole trip once → `TripUnderstanding` uses Apple's on-device FoundationModels (`@Generable HeardTrip`, iOS 26 + Apple Intelligence) else the deterministic `RouteCore.SpokenTrip.parse` fallback (tests in `SpokenTripTests`). Each stop resolved with MKLocalSearch, nearest to the trip start / device first. Confirm screen: check/uncheck stops, tap to change a location, toggle order rules, then "Add N Stops". Nothing leaves the phone.
 - Debug screenshots: `-demoScreen voice` (and editor now shows a rule). CI core-ci 50135066732 passed; screenshots 50132193840 reviewed.
-- Merged to main; TestFlight run 50135554830 started (owner only until Apple clears 6.1 for Family).
-- Next: confirm upload, add build to Owner Testing; Family once 6.1 is approved; App Privacy label from GMA/UMP manifests; test Apple Intelligence path on a real iPhone 15 Pro+/16 (simulator lacks it).
+- Merged to main; TestFlight run 50135554830 uploaded **build 15.2**, added to Owner Testing with What to Test notes (Family waits until Apple clears 6.1).
+- Next: Family once 6.1 is approved; App Privacy label from GMA/UMP manifests; test Apple Intelligence path on a real iPhone 15 Pro+/16 (simulator lacks it).
 
 Pull before starting. Before stopping, update this section: what changed, what is in progress, and the next step.
 
