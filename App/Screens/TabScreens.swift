@@ -124,6 +124,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.recentPlacesKey) private var recentPlaces = Data()
     @State private var confirmDelete = false
     @State private var setting: SavedSpot?
+    @ObservedObject private var ads = AdsController.shared
 
     private enum SavedSpot: String, Identifiable {
         case home = "Set Home", work = "Set Work"
@@ -178,6 +179,9 @@ struct SettingsView: View {
                 Text("Searches and route points are sent to Apple Maps to find places and drive times. Trips, saved and recent places, routines and settings stay on this iPhone. No account is needed.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if ads.privacyChoicesRequired {
+                    Button("Privacy Choices") { Task { await ads.showPrivacyChoices() } }
+                }
                 if !PlaceBook.recents(recentPlaces).isEmpty {
                     Button("Clear Recent Places") { recentPlaces = Data() }
                 }
