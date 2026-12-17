@@ -71,6 +71,10 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - The Uncubicle Labs site (theuncubicle-hub.github.io) now lists Stopsy with its privacy link.
 - App Privacy label not filled yet. Google's data-disclosure page lists coarse location, device ID, advertising data, product interaction, crash data and performance data, but not linked-to-user or tracking. Read the `PrivacyInfo.xcprivacy` files inside the GoogleMobileAds and UMP packages on a macOS runner before answering.
 
+### 2026-12-17, renamed to TidyRoute (Claude)
+
+- "Stopsy" was reserved by another developer in App Store Connect, so the owner switched to **TidyRoute**. App Store Connect name is now TidyRoute (subtitle "Plan every stop. Save time.", category Navigation). AdMob app, display name, Home title, policy pages and the Uncubicle Labs site all say TidyRoute. Build 13.1 (still named Stopsy, with ads) is in Owner Testing; a TidyRoute build follows.
+
 ### Next steps
 
 1. Add 13.1 to Owner Testing once processed. When 6.1 clears Beta App Review, add 13.1 to Family (owner approved).

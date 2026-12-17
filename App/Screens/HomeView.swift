@@ -61,7 +61,7 @@ struct HomeView: View {
         }
         .background(Color(.systemGroupedBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) { HomeBanner() }
-        .navigationTitle("Stopsy")
+        .navigationTitle("TidyRoute")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showEditor) { TripEditor() }
         .navigationDestination(isPresented: $showRoute) { RouteView() }

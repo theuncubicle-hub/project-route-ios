@@ -36,7 +36,7 @@ final class StartLocation: NSObject, ObservableObject, @preconcurrency CLLocatio
         case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
         default:
             cancel()
-            message = "Location access is off for Stopsy. Turn it on in Settings, or choose a start address."
+            message = "Location access is off for TidyRoute. Turn it on in Settings, or choose a start address."
         }
     }
 
