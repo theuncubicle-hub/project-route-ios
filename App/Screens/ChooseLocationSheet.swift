@@ -49,13 +49,20 @@ struct ChooseLocationSheet: View {
                         }
                     }
                 } header: {
-                    Text("\(choices.count) nearby · closest to your start first")
+                    HStack {
+                        Text("\(choices.count) nearby · closest to your start first")
+                        Spacer()
+                        if trip.refiningLocations {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
                 } footer: {
                     Text(trip.plan == nil
-                         ? "Plan the route to see how much time each location adds."
-                         : "“+ min” is extra time for the whole trip compared with the best location. “About” means an estimate; the rest use Apple Maps drive times.")
+                         ? "Plan the route to see how each location changes your trip."
+                         : "Times compare your whole trip with the current pick, using Apple Maps drive times. “About” means an estimate.")
                 }
             }
+            .task { await trip.refineLocations(for: place) }
             .navigationTitle(option.map { "Choose \($0.label)" } ?? "Choose Location")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -94,10 +101,14 @@ struct ChooseLocationSheet: View {
                         .font(.footnote)
                         .foregroundStyle(Color(.secondaryLabel))
                 }
-                if let extra = choice.extra {
+                if choice.isPick {
+                    Text(lockedPick ? "Chosen" : "Picked")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.green)
+                } else if let extra = choice.extra {
                     Text(extraText(extra, exact: choice.exact))
-                        .font(.footnote.weight(extra < 30 ? .semibold : .regular))
-                        .foregroundStyle(extra < 30 ? Color.green : Color(.secondaryLabel))
+                        .font(.footnote.weight(extra < 0 ? .semibold : .regular))
+                        .foregroundStyle(extra < 0 ? Color.green : Color(.secondaryLabel))
                 }
             }
             .monospacedDigit()
@@ -108,12 +119,12 @@ struct ChooseLocationSheet: View {
     }
 
     private func extraText(_ extra: Double, exact: Bool) -> String {
-        let objective = trip.objective
-        if objective == .time {
-            if extra < 30 { return "Best" }
-            return (exact ? "+" : "About +") + Format.duration(extra)
+        let about = exact ? "" : "About "
+        if trip.objective == .time {
+            if abs(extra) < 60 { return about + "Same time" }
+            return about + (extra > 0 ? "+" + Format.duration(extra) : Format.duration(-extra) + " faster")
         }
-        if extra < 0.05 { return "Best" }
-        return (exact ? "+" : "About +") + Format.miles(extra)
+        if abs(extra) < 0.1 { return about + "Same distance" }
+        return about + (extra > 0 ? "+" + Format.miles(extra) : Format.miles(-extra) + " shorter")
     }
 }
