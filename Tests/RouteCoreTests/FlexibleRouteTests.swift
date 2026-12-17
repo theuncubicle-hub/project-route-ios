@@ -38,18 +38,59 @@ final class FlexibleRouteTests: XCTestCase {
         let trip = FlexibleTrip(candidates: [[2, 1], [3], [4], [5]], nodeCount: 7, fixedEnd: true,
                                 directlyAfter: [2: 1])
         var asked = 0
-        let result = try await FlexibleRoute.solve(trip, objective: .time, estimate: { i, j in
-            Leg(seconds: real[i][j].seconds * 0.8, miles: real[i][j].miles * 0.8)
-        }, fetch: { edges in
+        let outcome = try await FlexibleRoute.solve(trip, objective: .time, straightMiles: { abs(positions[$0] - positions[$1]) },
+                                                    fetch: { edges in
             asked += edges.count
             return Dictionary(uniqueKeysWithValues: edges.map { ($0, real[$0.from][$0.to]) })
         })
+        let result = outcome.result
         XCTAssertEqual(result.choice[0], 1)
         let coffee = try XCTUnwrap(result.plan.order.firstIndex(of: 1))
         XCTAssertEqual(result.plan.order[coffee + 1], 2)
         XCTAssertEqual(result.plan.estimate.miles, 60)
         XCTAssertLessThan(asked, 7 * 6, "should not look up every pair of places")
         XCTAssertEqual(result.lookups, asked)
+    }
+
+    /// The owner's UPS case: a store on a fast road looks farther as the crow flies but is quicker to reach.
+    /// It must not be ruled out by a guess.
+    func testFastRoadLocationIsNotSkipped() async throws {
+        // 0 start, UPS candidates 1 (beside a fast road), 2 (slow side streets), 3 school (end).
+        let positions: [Double] = [0, 6, 5, 10]
+        func leg(_ i: Int, _ j: Int) -> Leg {
+            let miles = abs(positions[i] - positions[j])
+            let fast = i == 1 || j == 1
+            return Leg(seconds: miles * (fast ? 52 : 150), miles: miles * 1.2)
+        }
+        let trip = FlexibleTrip(candidates: [[2, 1]], nodeCount: 4, fixedEnd: true)
+        let outcome = try await FlexibleRoute.solve(trip, objective: .time, straightMiles: { abs(positions[$0] - positions[$1]) },
+                                                    fetch: { edges in
+            Dictionary(uniqueKeysWithValues: edges.map { ($0, leg($0.from, $0.to)) })
+        })
+        XCTAssertEqual(outcome.result.choice, [1])
+    }
+
+    func testShortlistKeepsLocationsOnTheWay() {
+        // 0 start, 1...8 UPS stores spread out, 9 school, 10 home. The school is at 10; stores near the path win.
+        let positions: [Double] = [0, -30, -20, 4, 6, 40, 50, 60, 70, 10, 0]
+        let trip = FlexibleTrip(candidates: [Array(1...8), [9]], nodeCount: 11, fixedEnd: true)
+        let short = FlexibleRoute.shortlist(trip, objective: .time, keep: 2,
+                                            straightMiles: { abs(positions[$0] - positions[$1]) })
+        XCTAssertEqual(Set(short.candidates[0]), [3, 4])
+        XCTAssertEqual(short.candidates[1], [9])
+    }
+
+    /// Apple Maps busy for some legs: the route is still built, and the estimated legs are counted.
+    func testBusyRoadServiceStillPlans() async throws {
+        let positions: [Double] = [0, 5, 10, 12]
+        let real = line(positions)
+        let trip = FlexibleTrip(candidates: [[1], [2]], nodeCount: 4, fixedEnd: true)
+        let outcome = try await FlexibleRoute.solve(trip, objective: .time, straightMiles: { abs(positions[$0] - positions[$1]) },
+                                                    fetch: { edges in
+            Dictionary(uniqueKeysWithValues: edges.filter { $0.to != 3 }.map { ($0, real[$0.from][$0.to]) })
+        })
+        XCTAssertEqual(outcome.result.plan.order, [1, 2])
+        XCTAssertEqual(outcome.estimatedLegs, 1)
     }
 
     func testCombinationsStayWithinBudget() {

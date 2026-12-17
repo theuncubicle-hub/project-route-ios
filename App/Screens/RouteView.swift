@@ -11,6 +11,7 @@ struct RouteView: View {
     @State private var showEditor = false
     @State private var showComparison = false
     @State private var saved = false
+    @State private var demoLocations: Place?
     @Environment(\.openURL) private var openURL
 
     private var fuel: FuelSettings { FuelSettings(mpg: mpg, price: price) }
@@ -40,8 +41,13 @@ struct RouteView: View {
             }
         }
         .navigationDestination(isPresented: $showComparison) { ComparisonView() }
+        .sheet(item: $demoLocations) { ChooseLocationSheet(place: $0) }
         #if DEBUG
         .task {
+            if DemoTrip.screen == "locations" {
+                while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
+                demoLocations = trip.stops.first { trip.flexible[$0.id] != nil }
+            }
             if DemoTrip.screen == "comparison" {
                 try? await Task.sleep(for: .seconds(1))
                 showComparison = true
@@ -62,6 +68,12 @@ struct RouteView: View {
                         Text(summary(plan))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                        if trip.estimatedLegs > 0 {
+                            Label("Apple Maps was busy, so \(trip.estimatedLegs == 1 ? "one drive time is" : "\(trip.estimatedLegs) drive times are") estimated.",
+                                  systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         if plan.approximate {
                             Text("Large trip: best order found quickly, not guaranteed shortest.")
                                 .font(.footnote)

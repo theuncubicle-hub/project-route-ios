@@ -10,6 +10,7 @@ struct StopRow: View {
     @Environment(TripStore.self) private var trip
     let place: Place
     @State private var editingArrival = false
+    @State private var choosingLocation = false
 
     var body: some View {
         Menu {
@@ -53,8 +54,8 @@ struct StopRow: View {
                     Button("Go Here Last", systemImage: "flag.checkered") { trip.goLast(place) }
                 }
             }
-            if let option = trip.flexible[place.id] {
-                Button("Always Use This \(option.label)", systemImage: "mappin") { trip.lockLocation(place) }
+            if trip.flexible[place.id] != nil {
+                Button("Choose Location…", systemImage: "mappin.and.ellipse") { choosingLocation = true }
             }
             Button(trip.windows[place.id] == nil ? "Arrive By…" : "Change Arrival Time…", systemImage: "clock") {
                 editingArrival = true
@@ -66,10 +67,17 @@ struct StopRow: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(trip.flexible[place.id].map { "Any " + $0.label } ?? place.name)
+                    let option = trip.flexible[place.id]
+                    Text(option.map { $0.locked ? place.name : "Any " + $0.label } ?? place.name)
                         .foregroundStyle(Color(.label))
-                    if trip.flexible[place.id] != nil {
-                        Label(trip.plan == nil ? "Best location on your route" : "Best on route: \(place.name)",
+                    if let option, option.locked {
+                        Label("Your pick · " + (place.address.isEmpty ? "Choose Location to change" : place.address),
+                              systemImage: "mappin")
+                            .font(.footnote)
+                            .foregroundStyle(Color(.secondaryLabel))
+                            .lineLimit(1)
+                    } else if option != nil {
+                        Label(trip.plan == nil ? "Best location on your route" : "Best on route: \(place.address.isEmpty ? place.name : place.address)",
                               systemImage: "sparkle.magnifyingglass")
                             .font(.footnote)
                             .foregroundStyle(Color(.secondaryLabel))
@@ -110,6 +118,9 @@ struct StopRow: View {
             .contentShape(Rectangle())
         }
         .accessibilityHint("Options for this stop: go before or after another stop, go first or last, arrival time, remove")
+        .sheet(isPresented: $choosingLocation) {
+            ChooseLocationSheet(place: place)
+        }
         .sheet(isPresented: $editingArrival) {
             ArrivalSheet(place: place)
                 .presentationDetents([.medium])
