@@ -1,0 +1,28 @@
+name: ProjectRoute
+packages:
+  RouteKit:
+    path: .
+targets:
+  ProjectRoute:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [App]
+    dependencies:
+      - package: RouteKit
+        product: RouteCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.ProjectRoute
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Project Route
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Use your location as the start of a route when requested.
+schemes:
+  ProjectRoute:
+    build:
+      targets:
+        ProjectRoute: all
