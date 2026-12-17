@@ -1,0 +1,143 @@
+import Foundation
+
+/// A whole trip spoken in one sentence: the places to search for and which must come first.
+/// This is the deterministic fallback used when on-device Apple Intelligence is unavailable.
+/// Nothing is added to a trip until the user confirms the result.
+public struct SpokenTrip: Equatable {
+    /// `first` must be visited before `then`; both are indexes into `stops`.
+    public struct Rule: Hashable {
+        public let first: Int
+        public let then: Int
+
+        public init(first: Int, then: Int) {
+            self.first = first
+            self.then = then
+        }
+    }
+
+    public var stops: [String]
+    public var rules: [Rule]
+
+    public init(stops: [String], rules: [Rule]) {
+        self.stops = stops
+        self.rules = rules
+    }
+
+    private enum Link { case none, then, before, after }
+
+    public static func parse(_ speech: String) -> SpokenTrip {
+        var text = " " + speech.replacingOccurrences(of: "\n", with: " ") + " "
+        // Sequence words become a marker; plain list separators become a comma.
+        let sequence = [" and then ", " after that ", " afterwards ", ", then ", " then ", " next "]
+        for word in sequence {
+            text = text.replacingOccurrences(of: word, with: " | ", options: .caseInsensitive)
+        }
+        text = text.replacingOccurrences(of: " before ", with: " <before> ", options: .caseInsensitive)
+        text = text.replacingOccurrences(of: " after ", with: " <after> ", options: .caseInsensitive)
+        for separator in [";", ".", ",", " and ", " also ", " plus "] {
+            text = text.replacingOccurrences(of: separator, with: " , ", options: .caseInsensitive)
+        }
+
+        // Walk the pieces, remembering how each one connects to the previous place.
+        var stops: [String] = []
+        var rules = Set<Rule>()
+        var pendingLink = Link.none
+        var lastPlace: Int?
+        var pickupAt: Int?
+        var token = ""
+
+        /// Ends the current clause. `next` is how the following clause connects to this one.
+        func flush(_ next: Link) {
+            let clause = token.trimmingCharacters(in: .whitespaces)
+            token = ""
+            defer { if next != .none { pendingLink = next } }
+            guard !clause.isEmpty else { return }
+            let lower = clause.lowercased()
+            let isPickup = ["pick up", "pickup", "grab", "get "].contains { lower.contains($0) }
+            let isDropOff = ["drop", "deliver", "bring", "give", "take it"].contains { lower.contains($0) }
+            guard let place = placeName(in: clause) else {
+                // An errand with no new place ("pick up a coffee") belongs to the previous stop.
+                if isPickup, let lastPlace { pickupAt = lastPlace }
+                return
+            }
+            let index: Int
+            if let found = stops.firstIndex(where: { $0.caseInsensitiveCompare(place) == .orderedSame }) {
+                index = found
+            } else {
+                stops.append(place)
+                index = stops.count - 1
+            }
+            // "then I still need X" / "then also X" just adds a stop; it doesn't set an order.
+            let addsOnly = [" still ", " also ", " too", " as well"].contains { (" " + lower + " ").contains($0) }
+            if let previous = lastPlace, previous != index, !(addsOnly && pendingLink == .then) {
+                switch pendingLink {
+                case .then, .before: rules.insert(Rule(first: previous, then: index))
+                case .after: rules.insert(Rule(first: index, then: previous))
+                case .none: break
+                }
+            }
+            if isDropOff, let pickup = pickupAt, pickup != index {
+                rules.insert(Rule(first: pickup, then: index))
+                pickupAt = nil
+            }
+            if isPickup { pickupAt = index }
+            lastPlace = index
+            pendingLink = .none
+        }
+
+        var rest = Substring(text)
+        while !rest.isEmpty {
+            if rest.hasPrefix(" | ") { flush(.then); rest = rest.dropFirst(3); continue }
+            if rest.hasPrefix(" <before> ") { flush(.before); rest = rest.dropFirst(10); continue }
+            if rest.hasPrefix(" <after> ") { flush(.after); rest = rest.dropFirst(9); continue }
+            if rest.hasPrefix(" , ") { flush(.none); rest = rest.dropFirst(3); continue }
+            token.append(rest.removeFirst())
+        }
+        flush(.none)
+        let valid = rules.filter { $0.first != $0.then && stops.indices.contains($0.first) && stops.indices.contains($0.then) }
+        return SpokenTrip(stops: stops, rules: valid.sorted { ($0.first, $0.then) < ($1.first, $1.then) })
+    }
+
+    /// The place in a clause like "go to Dunkin Donuts pick up a coffee" or "drop it off to someone at Rocky Mountain Classical".
+    static func placeName(in clause: String) -> String? {
+        var words = " " + clause + " "
+        // Cut errands that follow the place: "Dunkin Donuts pick up a coffee" → "Dunkin Donuts".
+        for verb in [" pick up ", " pickup ", " grab ", " get ", " buy ", " drop ", " to pick ", " to grab ", " to get ", " for "] {
+            if let range = words.range(of: verb, options: .caseInsensitive), range.lowerBound > words.startIndex,
+               words[words.startIndex..<range.lowerBound].trimmingCharacters(in: .whitespaces).split(separator: " ").count > 1 {
+                words = String(words[words.startIndex..<range.lowerBound]) + " "
+            }
+        }
+        // Prefer the text after the last place preposition.
+        var best: Range<String.Index>?
+        for preposition in [" at ", " from ", " to ", " by ", " over to "] {
+            var search = words.startIndex..<words.endIndex
+            while let found = words.range(of: preposition, options: .caseInsensitive, range: search) {
+                if best == nil || found.lowerBound > best!.lowerBound { best = found }
+                search = found.upperBound..<words.endIndex
+            }
+        }
+        var place = best.map { String(words[$0.upperBound...]) } ?? words
+        let fillers = ["i still have to", "i also need to", "i also have to", "i still need to", "i still need",
+                       "i also need", "i need to", "i have to", "i want to", "i'd like to", "i gotta", "i need",
+                       "need to", "have to", "need", "still", "also", "first", "then", "go", "head", "i",
+                       "stop", "swing", "hit", "run", "visit", "the store called", "please"]
+        var changed = true
+        place = place.trimmingCharacters(in: .whitespaces)
+        while changed {
+            changed = false
+            for filler in fillers where place.lowercased().hasPrefix(filler + " ") || place.lowercased() == filler {
+                place = String(place.dropFirst(filler.count)).trimmingCharacters(in: .whitespaces)
+                changed = true
+            }
+        }
+        for tail in [" please", " too", " as well", " real quick", " quick"] where place.lowercased().hasSuffix(tail) {
+            place = String(place.dropLast(tail.count))
+        }
+        place = place.trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
+        let errandOnly = ["pick up", "pickup", "grab", "get", "drop", "deliver", "it off", "someone", "a coffee", "coffee"]
+        let lower = place.lowercased()
+        guard !place.isEmpty, !errandOnly.contains(where: { lower.hasPrefix($0) }), lower != "it" else { return nil }
+        return place
+    }
+}

@@ -49,4 +49,39 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(plan.order, Array(path.dropFirst().dropLast()))
         XCTAssertEqual(plan.estimate.seconds, 0)
     }
+
+    /// Pick up at stop 1 (coffee) before dropping off at stop 2, even when 2 is closer.
+    func testPickupBeforeDropOff() throws {
+        let far = Leg(seconds: 30, miles: 3)
+        let near = Leg(seconds: 5, miles: 1)
+        // Start is next to 2 and 3; stop 1 is far from everything.
+        let matrix: [[Leg]] = [[.zero, far, near, near],
+                               [far, .zero, far, far],
+                               [near, far, .zero, near],
+                               [near, far, near, .zero]]
+        let free = try Plan(matrix: matrix, fixedEnd: false, objective: .time)
+        XCTAssertNotEqual(free.order.firstIndex(of: 1)!, 0)
+        let ruled = try Plan(matrix: matrix, fixedEnd: false, objective: .time, requiredBefore: [2: [1]])
+        XCTAssertLessThan(ruled.order.firstIndex(of: 1)!, ruled.order.firstIndex(of: 2)!)
+        XCTAssertEqual(Set(ruled.order), [1, 2, 3])
+    }
+
+    func testConflictingRulesHaveNoRoute() {
+        let road = Leg(seconds: 3, miles: 1)
+        let matrix = Array(repeating: Array(repeating: road, count: 3), count: 3)
+        XCTAssertThrowsError(try Plan(matrix: matrix, fixedEnd: false, objective: .time,
+                                      requiredBefore: [1: [2], 2: [1]]))
+        // Stop 1 is pinned first but must follow stop 2.
+        XCTAssertThrowsError(try Plan(matrix: matrix, fixedEnd: false, objective: .time,
+                                      lockFirst: true, requiredBefore: [1: [2]]))
+    }
+
+    func testLargeRouteRespectsRules() throws {
+        var matrix = Array(repeating: Array(repeating: Leg(seconds: 10, miles: 1), count: 18), count: 18)
+        for j in 1...17 { matrix[0][j] = Leg(seconds: Double(j), miles: 1) }
+        let plan = try Plan(matrix: matrix, fixedEnd: false, objective: .time, requiredBefore: [1: [17]])
+        XCTAssertTrue(plan.approximate)
+        XCTAssertLessThan(plan.order.firstIndex(of: 17)!, plan.order.firstIndex(of: 1)!)
+        XCTAssertEqual(Set(plan.order), Set(1...17))
+    }
 }

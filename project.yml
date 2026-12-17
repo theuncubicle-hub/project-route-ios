@@ -31,8 +31,8 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Use your location as the start of a route when requested.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Speak a destination when you tap the microphone.
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Transcribe a destination on this device for review before search.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Speak your stops when you tap the microphone.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turn what you say into stops on this iPhone, for you to review before anything is added.
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Read locations from events today when you request them.
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: Read locations from incomplete reminders when you request them.
 schemes:

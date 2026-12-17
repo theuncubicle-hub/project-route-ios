@@ -28,7 +28,7 @@ jobs:
           mkdir -p shots
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for screen in home editor search route comparison; do
+            for screen in home editor search voice route comparison; do
               xcrun simctl terminate "$device" com.theuncubicle.projectroute || true
               xcrun simctl launch "$device" com.theuncubicle.projectroute -demoScreen "$screen"
               if [ "$screen" = home ]; then sleep 8; else sleep 45; fi

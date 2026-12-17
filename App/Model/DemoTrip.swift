@@ -1,7 +1,7 @@
 #if DEBUG
 import MapKit
 
-/// Debug-only sample trip for simulator screenshots. Launch with `-demoScreen home|route|comparison`.
+/// Debug-only sample trip for simulator screenshots. Launch with `-demoScreen home|editor|search|voice|route|comparison`.
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
@@ -22,8 +22,17 @@ enum DemoTrip {
         if screen == "editor", let pinned = trip.stops.first(where: { $0.name == "Walmart" }) {
             trip.goLast(pinned)
         }
+        if screen == "editor", let costco = trip.stops.first(where: { $0.name == "Costco" }),
+           let depot = trip.stops.first(where: { $0.name == "Home Depot" }) {
+            trip.addRule(first: costco, then: depot)
+        }
     }
 
     static var query: String { screen == "search" ? "Walmart" : "" }
+
+    /// Sample sentence for the Plan by Voice screenshot (no microphone in the simulator).
+    static var spoken: String {
+        screen == "voice" ? "Grab a coffee at Starbucks and drop it off at City Hall, then I still need Walmart and Costco." : ""
+    }
 }
 #endif

@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var showRoute = false
     @State private var waitingForPlan = false
     @State private var choosing: Endpoint?
+    @State private var planningByVoice = false
 
     var body: some View {
         ScrollView {
@@ -20,14 +21,14 @@ struct HomeView: View {
                 VStack(spacing: 6) {
                     Text("Plan Your Trip")
                         .font(.largeTitle.bold())
-                    Text("Tell me your stops, or add them manually.")
+                    Text("Say your errands in your own words, or add stops one at a time.")
                         .font(.body)
                         .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.top, 8)
 
-                MicButton { adding = .voice }
+                MicButton { planningByVoice = true }
 
                 HStack(spacing: 12) {
                     ActionTile(title: "Add Stop", systemImage: "plus") { adding = .manual }
@@ -70,6 +71,14 @@ struct HomeView: View {
                         initialQuery: demoQuery, near: trip.start?.coordinate) { place in
                 trip.addStop(place)
             }
+        }
+        .sheet(isPresented: $planningByVoice) {
+            VoiceTripSheet(initialText: demoSpoken)
+        }
+        .onAppear {
+            #if DEBUG
+            if DemoTrip.screen == "voice" { planningByVoice = true }
+            #endif
         }
         .endpointPicker($choosing)
         .alert("Couldn't Build Your Route", isPresented: Binding(
@@ -133,6 +142,14 @@ struct HomeView: View {
         .accessibilityHint(trip.canPlan ? "Finds the best order for your stops" : "Next step to set up your trip")
     }
 
+    private var demoSpoken: String {
+        #if DEBUG
+        DemoTrip.spoken
+        #else
+        ""
+        #endif
+    }
+
     private var demoQuery: String {
         #if DEBUG
         DemoTrip.query
@@ -170,8 +187,8 @@ private struct MicButton: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 8)
-        .accessibilityLabel("Speak a stop")
-        .accessibilityHint("Say a store or address. You review it before it is added.")
+        .accessibilityLabel("Speak your trip")
+        .accessibilityHint("Say every stop in your own words, like pick up coffee, then drop it off. You review it before anything is added.")
     }
 }
 

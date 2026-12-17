@@ -27,6 +27,12 @@ enum SetupStep {
     }
 }
 
+/// "Visit `first` before `then`", e.g. pick up a coffee before dropping it off.
+struct OrderRule: Hashable {
+    let first: UUID
+    let then: UUID
+}
+
 /// One row of the optimized timeline: the leg that arrives at `place`.
 struct TimelineStop: Identifiable {
     let id = UUID()
@@ -49,6 +55,7 @@ final class TripStore {
     private(set) var objective: Plan.Objective
     private(set) var lockFirst = false
     private(set) var lockLast = false
+    private(set) var rules: [OrderRule] = []
 
     private(set) var plan: Plan?
     private(set) var timeline: [TimelineStop] = []
@@ -142,7 +149,11 @@ final class TripStore {
     func removeStops(at offsets: IndexSet) {
         if offsets.contains(0) { lockFirst = false }
         if offsets.contains(stops.count - 1) { lockLast = false }
-        for index in offsets { windows[stops[index].id] = nil }
+        for index in offsets {
+            let id = stops[index].id
+            windows[id] = nil
+            rules.removeAll { $0.first == id || $0.then == id }
+        }
         stops.remove(atOffsets: offsets)
         edited(replan: true)
     }
@@ -166,6 +177,7 @@ final class TripStore {
     /// Pin a stop to the start of the trip.
     func goFirst(_ place: Place) {
         if isLast(place) { lockLast = false }
+        rules.removeAll { $0.then == place.id }
         stops.removeAll { $0.id == place.id }
         stops.insert(place, at: 0)
         lockFirst = true
@@ -175,10 +187,56 @@ final class TripStore {
     /// Pin a stop to the end of the trip (also used for refrigerated or frozen items).
     func goLast(_ place: Place) {
         if isFirst(place) { lockFirst = false }
+        rules.removeAll { $0.first == place.id }
         stops.removeAll { $0.id == place.id }
         stops.append(place)
         lockLast = true
         edited(replan: true)
+    }
+
+    // MARK: Order rules
+
+    func stop(_ id: UUID) -> Place? { stops.first { $0.id == id } }
+
+    /// Stops this one must come after.
+    func mustFollow(_ place: Place) -> [Place] {
+        rules.filter { $0.then == place.id }.compactMap { stop($0.first) }
+    }
+
+    /// Stops this one must come before.
+    func mustPrecede(_ place: Place) -> [Place] {
+        rules.filter { $0.first == place.id }.compactMap { stop($0.then) }
+    }
+
+    /// True if adding "first before then" would contradict existing rules.
+    func wouldConflict(first: Place, then: Place) -> Bool {
+        guard first.id != then.id else { return true }
+        // Conflict if `then` already (directly or indirectly) must come before `first`.
+        var queue = [then.id]
+        var seen = Set<UUID>()
+        while let current = queue.popLast() {
+            if current == first.id { return true }
+            guard seen.insert(current).inserted else { continue }
+            queue += rules.filter { $0.first == current }.map(\.then)
+        }
+        return false
+    }
+
+    func addRule(first: Place, then: Place) {
+        guard !wouldConflict(first: first, then: then) else { return }
+        rules.removeAll { $0.first == then.id && $0.then == first.id }
+        if !rules.contains(OrderRule(first: first.id, then: then.id)) {
+            rules.append(OrderRule(first: first.id, then: then.id))
+        }
+        // Pins that the rule would contradict give way to the rule.
+        if isFirst(then) { lockFirst = false }
+        if isLast(first) { lockLast = false }
+        edited(replan: true, always: true)
+    }
+
+    func removeRule(_ rule: OrderRule) {
+        rules.removeAll { $0 == rule }
+        edited(replan: true, always: true)
     }
 
     func letAppDecide(_ place: Place) {
@@ -213,6 +271,7 @@ final class TripStore {
         start = nil
         stops = []
         windows = [:]
+        rules = []
         end = nil
         endKind = nil
         lockFirst = false
@@ -231,6 +290,11 @@ final class TripStore {
         default: end = saved.end.map(Place.init(saved:))
         }
         if endKind != .open && end == nil { endKind = nil }
+        rules = (saved.order ?? []).compactMap { pair in
+            guard pair.count == 2, stops.indices.contains(pair[0]), stops.indices.contains(pair[1]),
+                  pair[0] != pair[1] else { return nil }
+            return OrderRule(first: stops[pair[0]].id, then: stops[pair[1]].id)
+        }
     }
 
     func snapshot() -> SavedTrip {
@@ -238,15 +302,23 @@ final class TripStore {
             start: start.flatMap { $0.isCurrentLocation ? nil : $0.saved },
             stops: stops.map(\.saved),
             end: end?.saved,
-            endKind: endKind?.rawValue
+            endKind: endKind?.rawValue,
+            order: rules.compactMap { rule in
+                guard let a = stops.firstIndex(where: { $0.id == rule.first }),
+                      let b = stops.firstIndex(where: { $0.id == rule.then }) else { return nil }
+                return [a, b]
+            }
         )
     }
 
     // MARK: Planning
 
-    private func edited(replan: Bool) {
+    /// `always` re-optimizes right away when a route was already planned (used for before/after rules,
+    /// which the user expects to take effect immediately).
+    private func edited(replan: Bool, always: Bool = false) {
         invalidate()
         guard replan, hasPlanned, canPlan else { return }
+        if always { calculate(); return }
         switch UserDefaults.standard.string(forKey: AppSettings.modeKey) ?? AppSettings.ReplanMode.ask.rawValue {
         case AppSettings.ReplanMode.automatic.rawValue: calculate()
         case AppSettings.ReplanMode.ask.rawValue: replanOffer = true
@@ -285,11 +357,21 @@ final class TripStore {
         let fixed = end != nil
         let goal = objective, keepFirst = lockFirst, keepLast = lockLast
         let schedule = windows
+        // Matrix index of each stop is its position in `points`.
+        var before: [Int: Set<Int>] = [:]
+        for rule in rules {
+            if let a = stops.firstIndex(where: { $0.id == rule.first }),
+               let b = stops.firstIndex(where: { $0.id == rule.then }) {
+                before[b + 1, default: []].insert(a + 1)
+            }
+        }
+        let order = before
         progress = "Checking roads…"
         task = Task { @MainActor in
             defer { if !Task.isCancelled { task = nil; progress = nil } }
             do {
-                let (matrix, nearby) = try await roads.matrix(points, fixedEnd: fixed, lockFirst: keepFirst, lockLast: keepLast) { done, count in
+                let (matrix, nearby) = try await roads.matrix(points, fixedEnd: fixed, lockFirst: keepFirst, lockLast: keepLast,
+                                                              requiredBefore: order) { done, count in
                     self.progress = "Checking roads · \(done) of \(count)"
                 }
                 try Task.checkCancellation()
@@ -303,7 +385,8 @@ final class TripStore {
                 let constraints = times
                 let result = try await Task.detached(priority: .userInitiated) {
                     try Plan(matrix: matrix, fixedEnd: fixed, objective: goal,
-                             lockFirst: keepFirst, lockLast: keepLast, windows: constraints, nearby: nearby)
+                             lockFirst: keepFirst, lockLast: keepLast, windows: constraints, nearby: nearby,
+                             requiredBefore: order)
                 }.value
                 try Task.checkCancellation()
                 hasPlanned = true
@@ -316,7 +399,7 @@ final class TripStore {
             } catch {
                 guard !Task.isCancelled else { return }
                 if error is OptimizationError {
-                    status = "No route fits. A stop may be unreachable by car, or an arrival time or pinned stop can't be met. Check those, then try again."
+                    status = "No route fits. A stop may be unreachable by car, or an arrival time, pinned stop or before/after rule can't be met. Check those, then try again."
                 } else if (error as? MKError)?.code == .loadingThrottled {
                     status = "Apple Maps is limiting requests right now. Wait a minute, then try again."
                 } else {
