@@ -64,6 +64,12 @@ fi
 app="$archive/Products/Applications/ProjectRoute.app"
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Info.plist") == com.theuncubicle.projectroute ]]
 [[ $(plutil -extract CFBundleVersion raw "$app/Info.plist") == "$build" ]]
+# The archive is unsigned. Ad-hoc sign embedded frameworks (Google Mobile Ads, UMP) and the app
+# so Apple's cloud signing can re-sign them at export (same approach as the ORBIT pipeline).
+if [[ -d "$app/Frameworks" ]]; then
+  find "$app/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \;
+fi
+codesign --force --sign - "$app"
 internal_only=true
 if [[ "${EXTERNAL:-false}" == true ]]; then internal_only=false; fi
 destination=export
