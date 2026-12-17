@@ -8,6 +8,10 @@ final class VoiceInput: ObservableObject {
     @Published var active = false
     @Published var message: String?
     @Published var transcript = ""
+    /// Keep every word (whole-trip planning) instead of trimming a single-place command.
+    var keepFullText = false
+    /// Longest a single listen can run, in seconds.
+    var limit: Double = 20
     private var token = UUID()
     private var engine: AVAudioEngine?
     private var recognition: SFSpeechRecognitionTask?
@@ -53,18 +57,18 @@ final class VoiceInput: ObservableObject {
                 }
                 engine = audio
                 try audio.start()
-                message = "Listening… Say a place or “Take me to…”"
+                message = keepFullText ? "Listening… Tell me every stop, and what has to happen first." : "Listening… Say a place or “Take me to…”"
                 recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
                     let words = result?.bestTranscription.formattedString
                     let final = result?.isFinal == true
                     Task { @MainActor in
                         guard let self, self.token == current else { return }
-                        if let words { self.transcript = SpokenStop.query(words) }
+                        if let words { self.transcript = self.keepFullText ? words : SpokenStop.query(words) }
                         if final || error != nil { self.stop() }
                     }
                 }
                 timeout = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(20))
+                    try? await Task.sleep(for: .seconds(self?.limit ?? 20))
                     if !Task.isCancelled { self?.stop() }
                 }
             } catch {

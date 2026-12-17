@@ -14,13 +14,37 @@ struct StopRow: View {
     var body: some View {
         Menu {
             if trip.stops.count > 1 {
+                let others = trip.stops.filter { $0.id != place.id }
+                Menu {
+                    ForEach(others) { other in
+                        Button(other.name) { trip.addRule(first: place, then: other) }
+                            .disabled(trip.wouldConflict(first: place, then: other))
+                    }
+                } label: {
+                    Label("Go Here Before…", systemImage: "arrow.down.to.line")
+                }
+                Menu {
+                    ForEach(others) { other in
+                        Button(other.name) { trip.addRule(first: other, then: place) }
+                            .disabled(trip.wouldConflict(first: other, then: place))
+                    }
+                } label: {
+                    Label("Go Here After…", systemImage: "arrow.up.to.line")
+                }
+                ForEach(trip.rules.filter { $0.first == place.id || $0.then == place.id }, id: \.self) { rule in
+                    if let first = trip.stop(rule.first), let then = trip.stop(rule.then) {
+                        Button("Remove “\(first.name) before \(then.name)”", systemImage: "xmark.circle") {
+                            trip.removeRule(rule)
+                        }
+                    }
+                }
                 if trip.isFirst(place) || trip.isLast(place) {
                     Button("Let App Decide", systemImage: "arrow.triangle.swap") { trip.letAppDecide(place) }
                 }
-                if !trip.isFirst(place) {
+                if !trip.isFirst(place) && trip.mustFollow(place).isEmpty {
                     Button("Go Here First", systemImage: "1.circle") { trip.goFirst(place) }
                 }
-                if !trip.isLast(place) {
+                if !trip.isLast(place) && trip.mustPrecede(place).isEmpty {
                     Button("Go Here Last", systemImage: "flag.checkered") { trip.goLast(place) }
                 }
             }
@@ -42,6 +66,18 @@ struct StopRow: View {
                             .foregroundStyle(Color(.secondaryLabel))
                             .lineLimit(1)
                     }
+                    ForEach(trip.mustPrecede(place)) { other in
+                        Label("Before \(other.name)", systemImage: "arrow.down")
+                            .font(.footnote)
+                            .foregroundStyle(Color.accentColor)
+                            .lineLimit(1)
+                    }
+                    ForEach(trip.mustFollow(place)) { other in
+                        Label("After \(other.name)", systemImage: "arrow.up")
+                            .font(.footnote)
+                            .foregroundStyle(Color.accentColor)
+                            .lineLimit(1)
+                    }
                     if let window = trip.windows[place.id] {
                         Label("Arrive by \(Format.time(window.latest))", systemImage: "clock")
                             .font(.footnote)
@@ -57,7 +93,7 @@ struct StopRow: View {
             }
             .contentShape(Rectangle())
         }
-        .accessibilityHint("Options for this stop: go first, go last, arrival time, remove")
+        .accessibilityHint("Options for this stop: go before or after another stop, go first or last, arrival time, remove")
         .sheet(isPresented: $editingArrival) {
             ArrivalSheet(place: place)
                 .presentationDetents([.medium])

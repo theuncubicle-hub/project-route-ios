@@ -31,7 +31,8 @@ public struct Plan {
     /// Input order defines the baseline and any locked endpoints.
     public init(matrix: [[Leg]], fixedEnd: Bool, objective: Objective,
                 lockFirst: Bool = false, lockLast: Bool = false,
-                windows: [Int: ClosedRange<Double>] = [:], nearby: [Int]? = nil) throws {
+                windows: [Int: ClosedRange<Double>] = [:], nearby: [Int]? = nil,
+                requiredBefore: [Int: Set<Int>] = [:]) throws {
         let n = matrix.count - (fixedEnd ? 2 : 1)
         guard n > 0, matrix.allSatisfy({ row in
             row.count == matrix.count && row.allSatisfy { $0.seconds >= 0 && $0.miles >= 0 }
@@ -68,34 +69,47 @@ public struct Plan {
             return sum.seconds.isFinite && sum.miles.isFinite ? sum : nil
         }
 
+        /// True when every stop comes after the stops it must follow.
+        func respectsOrder(_ stops: [Int]) -> Bool {
+            var seen = Set<Int>()
+            for stop in stops {
+                guard (requiredBefore[stop] ?? []).isSubset(of: seen) else { return false }
+                seen.insert(stop)
+            }
+            return true
+        }
+
         original = total(input)
         approximate = n > 15
         if n <= 15 {
-            order = try Optimizer.order(cost: costs, stopCount: n, fixedEnd: fixedEnd, windows: windows)
+            order = try Optimizer.order(cost: costs, stopCount: n, fixedEnd: fixedEnd, windows: windows,
+                                        requiredBefore: requiredBefore)
         } else {
             // Nearest neighbor with a reserved last stop and input-order fallback.
             var pool = lockLast ? Array(input.dropLast()) : input
             var path = [0]
-            while let from = path.last, let index = pool.indices.min(by: {
-                costs[from][pool[$0]] < costs[from][pool[$1]]
-            }) {
+            while let from = path.last {
+                let visited = Set(path)
+                let ready = pool.indices.filter { (requiredBefore[pool[$0]] ?? []).isSubset(of: visited) }
+                guard let index = ready.min(by: { costs[from][pool[$0]] < costs[from][pool[$1]] }) else { break }
                 path.append(pool.remove(at: index))
             }
+            guard pool.isEmpty else { throw OptimizationError.noRoute }
             if lockLast { path.append(n) }
             let candidate = Array(path.dropFirst())
             func score(_ value: Leg?) -> Double {
                 guard let value else { return .infinity }
                 return objective == .time ? value.seconds : value.miles
             }
-            var best = score(total(candidate)) < score(original) ? candidate : input
-            if let nearby, nearby.sorted() == input,
+            var best = respectsOrder(input) && score(original) <= score(total(candidate)) ? input : candidate
+            if let nearby, nearby.sorted() == input, respectsOrder(nearby),
                !lockFirst || nearby.first == 1, !lockLast || nearby.last == n,
                score(total(nearby)) < score(total(best)) {
                 best = nearby
             }
             order = best
         }
-        guard let result = total(order) else { throw OptimizationError.noRoute }
+        guard respectsOrder(order), let result = total(order) else { throw OptimizationError.noRoute }
         estimate = result
     }
 }

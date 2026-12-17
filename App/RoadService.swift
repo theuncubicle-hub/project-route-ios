@@ -21,13 +21,15 @@ final class RoadService {
     func cancel() { active?.cancel() }
 
     func matrix(_ places: [Place], fixedEnd: Bool, lockFirst: Bool, lockLast: Bool,
+                requiredBefore: [Int: Set<Int>] = [:],
                 progress: (Int, Int) -> Void) async throws -> ([[Leg]], [Int]?) {
         let count = places.count
         let stops = count - (fixedEnd ? 2 : 1)
         var result = Array(repeating: Array(repeating: Leg.missing, count: count), count: count)
         cache = cache.filter { $0.value.0.timeIntervalSinceNow > -300 }
         let locations = places.map { CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
-        let pairs = RouteEdges.requests(stops: stops, fixedEnd: fixedEnd, lockFirst: lockFirst, lockLast: lockLast) {
+        let pairs = RouteEdges.requests(stops: stops, fixedEnd: fixedEnd, lockFirst: lockFirst, lockLast: lockLast,
+                                        requiredBefore: requiredBefore) {
             locations[$0].distance(from: locations[$1])
         }
         for (completed, pair) in pairs.enumerated() {
@@ -66,7 +68,8 @@ final class RoadService {
                 }
             }
         }
-        let nearby = stops > 15 ? RouteEdges.nearbyOrder(stops: stops, lockFirst: lockFirst, lockLast: lockLast) {
+        let nearby = stops > 15 ? RouteEdges.nearbyOrder(stops: stops, lockFirst: lockFirst, lockLast: lockLast,
+                                                        requiredBefore: requiredBefore) {
             locations[$0].distance(from: locations[$1])
         } : nil
         return (result, nearby)

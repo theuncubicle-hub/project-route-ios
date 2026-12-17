@@ -16,6 +16,8 @@ struct SavedTrip: Codable, Identifiable, Hashable {
     var stops: [SavedPlace]
     var end: SavedPlace?
     var endKind: String?
+    /// Before/after rules as index pairs into `stops`: [first, then]. Optional so older saves still load.
+    var order: [[Int]]?
 
     var title: String {
         switch stops.count {

@@ -29,7 +29,7 @@ struct TripEditor: View {
                 Text("Stops")
             } footer: {
                 Text(trip.stops.count > 1
-                     ? "Tap a stop to make it go first or last. Pinned stops stay put. We reorder the rest to save you time."
+                     ? "Tap a stop to set what must come first, like picking up before dropping off. We reorder everything else to save you time."
                      : "Add the places you need to go, in any order.")
             }
 
