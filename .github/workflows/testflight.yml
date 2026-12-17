@@ -1,10 +1,15 @@
-name: Internal TestFlight
+name: TestFlight
 on:
   workflow_dispatch:
     inputs:
       upload:
         type: boolean
-        description: Upload to internal TestFlight after signing
+        description: Upload to TestFlight after signing
+        default: false
+        required: true
+      external:
+        type: boolean
+        description: Allow external beta review (no public submission)
         default: false
         required: true
 permissions:
@@ -34,5 +39,6 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          EXTERNAL: ${{ inputs.external }}
           UPLOAD: ${{ inputs.upload }}
         run: bash Scripts/testflight.sh

@@ -59,6 +59,8 @@ fi
 app="$archive/Products/Applications/ProjectRoute.app"
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Info.plist") == com.theuncubicle.projectroute ]]
 [[ $(plutil -extract CFBundleVersion raw "$app/Info.plist") == "$build" ]]
+internal_only=true
+if [[ "${EXTERNAL:-false}" == true ]]; then internal_only=false; fi
 destination=export
 if [[ "$UPLOAD" == true ]]; then destination=upload; fi
 cat > "$private/options.plist" <<PLIST
@@ -67,7 +69,7 @@ cat > "$private/options.plist" <<PLIST
 <key>destination</key><string>$destination</string>
 <key>teamID</key><string>$APPLE_TEAM_ID</string>
 <key>signingStyle</key><string>automatic</string>
-<key>testFlightInternalTestingOnly</key><true/>
+<key>testFlightInternalTestingOnly</key><$internal_only/>
 <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 PLIST
@@ -91,4 +93,4 @@ if [[ "$destination" == export ]]; then
   [[ $(plutil -extract CFBundleVersion raw "$signed/Info.plist") == "$build" ]]
   echo "Verified distribution signature, team, bundle identifier and build number."
 fi
-echo "Internal build $build completed ($destination)."
+echo "Build $build completed ($destination, internal only: $internal_only)."
