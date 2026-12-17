@@ -6,11 +6,25 @@ import SwiftUI
 /// Where the trip finishes. `nil` on the store means the user has not chosen yet.
 enum TripEnd: String, CaseIterable, Identifiable {
     case open = "Anywhere"
+    case start = "Back to start"
     case home = "Home"
     case work = "Work"
     case custom = "Custom"
 
     var id: String { rawValue }
+}
+
+/// The next thing the trip needs before it can be optimized.
+enum SetupStep {
+    case start, stops, end
+
+    var action: String {
+        switch self {
+        case .start: return "Choose a Start"
+        case .stops: return "Add Your First Stop"
+        case .end: return "Choose Where to End"
+        }
+    }
 }
 
 /// One row of the optimized timeline: the leg that arrives at `place`.
@@ -42,6 +56,8 @@ final class TripStore {
     private(set) var routeLines: [MKPolyline] = []
     private(set) var status: String?
     private(set) var progress: String?
+    /// A route that could not be built, shown as an alert with Try Again.
+    var failure: String?
     var replanOffer = false
 
     var isCalculating: Bool { task != nil }
@@ -71,9 +87,30 @@ final class TripStore {
         guard let endKind else { return "End not set" }
         switch endKind {
         case .open: return "Ends at last stop"
+        case .start: return "Ends back at start"
         case .home: return "Ends at Home"
         case .work: return "Ends at Work"
         case .custom: return "Ends at " + (end?.name ?? "custom place")
+        }
+    }
+
+    var nextStep: SetupStep? {
+        if start == nil { return .start }
+        if stops.isEmpty { return .stops }
+        if !endChosen { return .end }
+        return nil
+    }
+
+    var startLabel: String { start?.name ?? "Not set" }
+
+    var endValue: String {
+        guard let endKind else { return "Not set" }
+        switch endKind {
+        case .open: return "At last stop"
+        case .start: return "Back to start"
+        case .home: return "Home"
+        case .work: return "Work"
+        case .custom: return end?.name ?? "Not set"
         }
     }
 
@@ -89,6 +126,7 @@ final class TripStore {
 
     func setStart(_ place: Place) {
         start = place
+        if endKind == .start { end = Place(item: place.item) }
         edited(replan: true)
     }
 
@@ -109,16 +147,43 @@ final class TripStore {
         edited(replan: true)
     }
 
+    func remove(_ place: Place) {
+        guard let index = stops.firstIndex(where: { $0.id == place.id }) else { return }
+        removeStops(at: IndexSet(integer: index))
+    }
+
+    /// Manual reordering is the user's own order; pins are cleared so nothing moves unexpectedly.
     func moveStops(from source: IndexSet, to destination: Int) {
         stops.move(fromOffsets: source, toOffset: destination)
+        lockFirst = false
+        lockLast = false
         edited(replan: true)
     }
 
-    /// Refrigerated or frozen items: visit this stop last.
-    func makeLast(_ place: Place) {
+    func isFirst(_ place: Place) -> Bool { lockFirst && stops.first?.id == place.id && stops.count > 1 }
+    func isLast(_ place: Place) -> Bool { lockLast && stops.last?.id == place.id && stops.count > 1 }
+
+    /// Pin a stop to the start of the trip.
+    func goFirst(_ place: Place) {
+        if isLast(place) { lockLast = false }
+        stops.removeAll { $0.id == place.id }
+        stops.insert(place, at: 0)
+        lockFirst = true
+        edited(replan: true)
+    }
+
+    /// Pin a stop to the end of the trip (also used for refrigerated or frozen items).
+    func goLast(_ place: Place) {
+        if isFirst(place) { lockFirst = false }
         stops.removeAll { $0.id == place.id }
         stops.append(place)
         lockLast = true
+        edited(replan: true)
+    }
+
+    func letAppDecide(_ place: Place) {
+        if isFirst(place) { lockFirst = false }
+        if isLast(place) { lockLast = false }
         edited(replan: true)
     }
 
@@ -130,22 +195,16 @@ final class TripStore {
 
     func setEnd(_ kind: TripEnd, place: Place? = nil) {
         endKind = kind
-        end = kind == .open ? nil : place
+        switch kind {
+        case .open: end = nil
+        case .start: end = start.map { Place(item: $0.item) }
+        default: end = place
+        }
         edited(replan: true)
     }
 
     func setObjective(_ value: Plan.Objective) {
         objective = value
-        edited(replan: false)
-    }
-
-    func setLockFirst(_ value: Bool) {
-        lockFirst = value
-        edited(replan: false)
-    }
-
-    func setLockLast(_ value: Bool) {
-        lockLast = value
         edited(replan: false)
     }
 
@@ -166,7 +225,11 @@ final class TripStore {
         start = saved.start.map(Place.init(saved:))
         stops = saved.stops.map(Place.init(saved:))
         endKind = saved.endKind.flatMap(TripEnd.init(rawValue:))
-        end = endKind == .open ? nil : saved.end.map(Place.init(saved:))
+        switch endKind {
+        case .open: end = nil
+        case .start: end = start.map { Place(item: $0.item) }
+        default: end = saved.end.map(Place.init(saved:))
+        }
         if endKind != .open && end == nil { endKind = nil }
     }
 
@@ -195,6 +258,7 @@ final class TripStore {
 
     private func invalidate() {
         replanOffer = false
+        failure = nil
         task?.cancel()
         linesTask?.cancel()
         roads.cancel()
@@ -252,12 +316,13 @@ final class TripStore {
             } catch {
                 guard !Task.isCancelled else { return }
                 if error is OptimizationError {
-                    status = "No route found. Check stops, arrival times and locked stops."
+                    status = "No route fits. A stop may be unreachable by car, or an arrival time or pinned stop can't be met. Check those, then try again."
                 } else if (error as? MKError)?.code == .loadingThrottled {
-                    status = "Apple Maps request limit reached. Try again in a minute."
+                    status = "Apple Maps is limiting requests right now. Wait a minute, then try again."
                 } else {
-                    status = "Road estimates unavailable. Check your connection and try again."
+                    status = "Couldn't reach Apple Maps for drive times. Check your internet connection, then try again."
                 }
+                failure = status
             }
         }
     }

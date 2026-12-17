@@ -11,6 +11,7 @@ struct RouteView: View {
     @State private var showEditor = false
     @State private var showComparison = false
     @State private var saved = false
+    @Environment(\.openURL) private var openURL
 
     private var fuel: FuelSettings { FuelSettings(mpg: mpg, price: price) }
 
@@ -71,7 +72,7 @@ struct RouteView: View {
                     timeline
                     savingsButton(plan)
                     HStack {
-                        Text("Tap a stop for directions to it.")
+                        Text("Tap a stop for directions to just that stop.")
                         Spacer()
                         Button(saved ? "Saved" : "Save Trip", systemImage: saved ? "checkmark" : "square.and.arrow.down") {
                             savedData = SavedTrip.encode([trip.snapshot()] + SavedTrip.load(savedData))
@@ -87,7 +88,7 @@ struct RouteView: View {
         }
         .safeAreaInset(edge: .bottom) {
             Button {
-                trip.timeline.first?.place.openInMaps()
+                startNavigation()
             } label: {
                 Label("Start Navigation", systemImage: "location.fill")
                     .font(.headline)
@@ -100,7 +101,7 @@ struct RouteView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
             .background(.bar)
-            .accessibilityHint("Opens driving directions to your first stop in Apple Maps")
+            .accessibilityHint("Opens Apple Maps with every stop in this order")
         }
     }
 
@@ -145,6 +146,30 @@ struct RouteView: View {
             .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+    }
+
+    /// Apple Maps takes every stop in order on iOS 18.4 and later; earlier versions get the first stop.
+    private func startNavigation() {
+        let stops = trip.timeline.map(\.place)
+        guard let destination = stops.last else { return }
+        if #available(iOS 18.4, *), stops.count > 1, var parts = URLComponents(string: "https://maps.apple.com/directions") {
+            func point(_ place: Place) -> String {
+                "\(place.coordinate.latitude),\(place.coordinate.longitude)"
+            }
+            var items: [URLQueryItem] = []
+            if let start = trip.start, !start.isCurrentLocation {
+                items.append(URLQueryItem(name: "source", value: point(start)))
+            }
+            items += stops.dropLast().map { URLQueryItem(name: "waypoint", value: point($0)) }
+            items.append(URLQueryItem(name: "destination", value: point(destination)))
+            items.append(URLQueryItem(name: "mode", value: "driving"))
+            parts.queryItems = items
+            if let url = parts.url {
+                openURL(url)
+                return
+            }
+        }
+        stops.first?.openInMaps()
     }
 
     private func summary(_ plan: Plan) -> String {

@@ -1,92 +1,41 @@
 import RouteCore
 import SwiftUI
 
-private enum EditorSearch: String, Identifiable {
-    case start = "Choose Start"
-    case stop = "Add Stop"
-    case home = "Home"
-    case work = "Work"
-    case custom = "Where to End"
-
-    var id: String { rawValue }
-}
-
 /// Start, stops, end and options for the current trip.
 struct TripEditor: View {
     @Environment(TripStore.self) private var trip
-    @StateObject private var location = StartLocation()
-    @State private var search: EditorSearch?
+    @State private var choosing: Endpoint?
+    @State private var addingStop = false
 
     var body: some View {
         List {
-            Section("Start") {
-                Button {
-                    search = .start
-                } label: {
-                    Label(trip.start?.name ?? "Choose a start", systemImage: "mappin.circle")
-                }
-                Button {
-                    location.request()
-                } label: {
-                    Label("Use Current Location", systemImage: "location")
-                }
-                if let message = location.message {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
-                }
+            Section {
+                EndpointRow(title: "Start", value: trip.startLabel, systemImage: "location.circle",
+                            isSet: trip.start != nil) { choosing = .start }
             }
 
             Section {
                 ForEach(trip.stops) { place in
-                    StopOptions(place: place, window: Binding(
-                        get: { trip.windows[place.id] },
-                        set: { trip.setWindow($0, for: place) }
-                    )) {
-                        trip.makeLast(place)
-                    }
+                    StopRow(place: place)
                 }
                 .onDelete { trip.removeStops(at: $0) }
                 .onMove { trip.moveStops(from: $0, to: $1) }
                 Button {
-                    search = .stop
+                    addingStop = true
                 } label: {
                     Label("Add Stop", systemImage: "plus.circle.fill")
                 }
             } header: {
                 Text("Stops")
             } footer: {
-                Text("Use Edit to reorder. Your order is compared with the optimized order.")
-            }
-
-            Section("Keep in Place") {
-                Toggle("Keep first stop first", isOn: Binding(get: { trip.lockFirst }, set: { trip.setLockFirst($0) }))
-                Toggle("Keep last stop last", isOn: Binding(get: { trip.lockLast }, set: { trip.setLockLast($0) }))
+                Text(trip.stops.count > 1
+                     ? "Tap a stop to make it go first or last. Pinned stops stay put. We reorder the rest to save you time."
+                     : "Add the places you need to go, in any order.")
             }
 
             Section {
-                ForEach(TripEnd.allCases) { kind in
-                    Button {
-                        switch kind {
-                        case .open: trip.setEnd(.open)
-                        case .home: search = .home
-                        case .work: search = .work
-                        case .custom: search = .custom
-                        }
-                    } label: {
-                        HStack {
-                            Label(label(for: kind), systemImage: icon(for: kind))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            if trip.endKind == kind {
-                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                            }
-                        }
-                    }
-                    .accessibilityAddTraits(trip.endKind == kind ? .isSelected : [])
-                }
-            } header: {
-                Text("Where should the trip end?")
-            } footer: {
-                Text("Home and Work ask for an address each time.")
+                EndpointRow(title: "End", value: trip.endValue, systemImage: "flag.checkered",
+                            isSet: trip.endChosen) { choosing = .end }
             }
 
             Section {
@@ -106,39 +55,46 @@ struct TripEditor: View {
                 }
             }
         }
-        .navigationTitle("Trip")
-        .toolbar { EditButton() }
-        .sheet(item: $search) { role in
-            PlaceSearch(title: role.rawValue) { place in
-                switch role {
-                case .start: location.cancel(); trip.setStart(place)
-                case .stop: trip.addStop(place)
-                case .home: trip.setEnd(.home, place: place)
-                case .work: trip.setEnd(.work, place: place)
-                case .custom: trip.setEnd(.custom, place: place)
-                }
+        .navigationTitle("Your Trip")
+        .toolbar {
+            if trip.stops.count > 1 { EditButton() }
+        }
+        .endpointPicker($choosing)
+        .sheet(isPresented: $addingStop) {
+            PlaceSearch(title: "Add Stop", near: trip.start?.coordinate) { trip.addStop($0) }
+        }
+    }
+}
+
+/// A tappable Start or End row that opens the same pop-up.
+struct EndpointRow: View {
+    let title: String
+    let value: String
+    let systemImage: String
+    let isSet: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28)
+                Text(title)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(value)
+                    .foregroundStyle(isSet ? .secondary : Color.accentColor)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote)
+                    .foregroundStyle(.tertiary)
             }
+            .contentShape(Rectangle())
         }
-        .onChange(of: location.place?.id) {
-            if let place = location.place { trip.setStart(place) }
-        }
-    }
-
-    private func label(for kind: TripEnd) -> String {
-        switch kind {
-        case .open: return "At my last stop"
-        case .home: return trip.endKind == .home ? "Home · " + (trip.end?.name ?? "") : "Home"
-        case .work: return trip.endKind == .work ? "Work · " + (trip.end?.name ?? "") : "Work"
-        case .custom: return trip.endKind == .custom ? (trip.end?.name ?? "Somewhere else") : "Somewhere else"
-        }
-    }
-
-    private func icon(for kind: TripEnd) -> String {
-        switch kind {
-        case .open: return "flag.checkered"
-        case .home: return "house"
-        case .work: return "briefcase"
-        case .custom: return "mappin.and.ellipse"
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title): \(value)")
+        .accessibilityHint("Choose current location, home, work or search")
     }
 }

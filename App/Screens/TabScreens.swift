@@ -119,7 +119,16 @@ struct SettingsView: View {
     @AppStorage(AppSettings.modeKey) private var mode = AppSettings.ReplanMode.ask.rawValue
     @AppStorage(AppSettings.mpgKey) private var mpg = 0.0
     @AppStorage(AppSettings.priceKey) private var price = 0.0
+    @AppStorage(AppSettings.homeKey) private var homeData = Data()
+    @AppStorage(AppSettings.workKey) private var workData = Data()
+    @AppStorage(AppSettings.recentPlacesKey) private var recentPlaces = Data()
     @State private var confirmDelete = false
+    @State private var setting: SavedSpot?
+
+    private enum SavedSpot: String, Identifiable {
+        case home = "Set Home", work = "Set Work"
+        var id: String { rawValue }
+    }
 
     var body: some View {
         Form {
@@ -149,6 +158,15 @@ struct SettingsView: View {
             }
 
             Section {
+                savedPlaceRow("Home", systemImage: "house", data: $homeData) { setting = .home }
+                savedPlaceRow("Work", systemImage: "briefcase", data: $workData) { setting = .work }
+            } header: {
+                Text("Saved Places")
+            } footer: {
+                Text("Pick Home or Work as your start or end with one tap. Saved only on this iPhone.")
+            }
+
+            Section {
                 Picker("When my trip changes", selection: $mode) {
                     ForEach(AppSettings.ReplanMode.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
@@ -157,9 +175,12 @@ struct SettingsView: View {
             }
 
             Section {
-                Text("Searches and route points are sent to Apple Maps to find places and drive times. Trips, routines and settings stay on this iPhone. No account is needed.")
+                Text("Searches and route points are sent to Apple Maps to find places and drive times. Trips, saved and recent places, routines and settings stay on this iPhone. No account is needed.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if !PlaceBook.recents(recentPlaces).isEmpty {
+                    Button("Clear Recent Places") { recentPlaces = Data() }
+                }
                 Button("Delete All App Data", role: .destructive) { confirmDelete = true }
             } header: {
                 Text("Privacy")
@@ -179,10 +200,41 @@ struct SettingsView: View {
             #endif
         }
         .navigationTitle("Settings")
+        .sheet(item: $setting) { spot in
+            PlaceSearch(title: spot.rawValue) { place in
+                let data = PlaceBook.encode(place.saved)
+                if spot == .home { homeData = data } else { workData = data }
+            }
+        }
         .confirmationDialog("Delete all app data?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { AppSettings.deleteAll() }
         } message: {
-            Text("Saved trips, routines, your preferred store and fuel settings are removed from this iPhone. This can't be undone.")
+            Text("Saved trips, Home and Work, recent places, routines, your preferred store and fuel settings are removed from this iPhone. This can't be undone.")
+        }
+    }
+
+    private func savedPlaceRow(_ title: String, systemImage: String, data: Binding<Data>, set: @escaping () -> Void) -> some View {
+        let saved = PlaceBook.place(data.wrappedValue)
+        return Button(action: set) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    if let saved {
+                        Text(saved.address ?? saved.name).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                Text(saved == nil ? "Set" : "Change")
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+        .swipeActions {
+            if saved != nil {
+                Button("Remove", role: .destructive) { data.wrappedValue = Data() }
+            }
         }
     }
 }
