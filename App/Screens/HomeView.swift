@@ -60,6 +60,7 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .background(Color(.systemGroupedBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { HomeBanner() }
         .navigationTitle("Project Route")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showEditor) { TripEditor() }

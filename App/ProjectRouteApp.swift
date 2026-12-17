@@ -8,6 +8,7 @@ struct ProjectRouteApp: App {
         WindowGroup {
             RootView()
                 .environment(trip)
+                .task { await AdsController.shared.gatherConsent() }
         }
     }
 }
