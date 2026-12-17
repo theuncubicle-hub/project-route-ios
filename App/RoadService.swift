@@ -27,7 +27,9 @@ final class RoadService {
     private var recent: [Date] = []
 
     /// Spacing between requests, and how many may run in any 60 seconds.
-    private let spacing = 1.0
+    private let spacing = 0.25
+    /// Lookups in flight at once.
+    private let parallel = 4
     private let perMinute = 45
 
     func cancel() { active?.cancel() }
@@ -59,56 +61,69 @@ final class RoadService {
         }
     }
 
-    /// Drive legs for the requested node pairs. Unreachable pairs come back as `.missing`.
+    /// Drive legs for the requested node pairs, a few at a time. Unreachable pairs come back as `.missing`.
     func legs(_ edges: [RouteEdges.Edge], items: [MKMapItem], progress: (Int) -> Void) async throws -> [RouteEdges.Edge: Leg] {
         cache = cache.filter { $0.value.0.timeIntervalSinceNow > -300 }
         var found: [RouteEdges.Edge: Leg] = [:]
+        var pending: [(RouteEdges.Edge, Key)] = []
         for edge in edges {
-            try Task.checkCancellation()
-            let a = items[edge.from], b = items[edge.to]
-            let key = Key(from: Self.key(a), to: Self.key(b))
+            let key = Key(from: Self.key(items[edge.from]), to: Self.key(items[edge.to]))
             if key.from == key.to {
                 found[edge] = .zero
-                continue
-            }
-            if let cached = cache[key] {
+            } else if let cached = cache[key] {
                 found[edge] = cached.1
-                continue
+            } else {
+                pending.append((edge, key))
             }
-            var attempts = 0
-            while true {
-                try await waitTurn()
-                let request = MKDirections.Request()
-                request.source = a
-                request.destination = b
-                request.transportType = .automobile
-                let directions = MKDirections(request: request)
-                active = directions
-                do {
-                    let eta = try await directions.calculateETA()
-                    let leg = Leg(seconds: eta.expectedTravelTime, miles: eta.distance / 1609.344)
-                    found[edge] = leg
-                    cache[key] = (Date(), leg)
-                    progress(1)
-                    break
-                } catch let error as MKError where error.code == .directionsNotFound {
-                    found[edge] = .missing
-                    break
-                } catch let error as MKError where error.code == .loadingThrottled && attempts == 0 {
-                    // Apple asked us to slow down: pause once, then try again.
-                    attempts += 1
-                    try await Task.sleep(for: .seconds(15))
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    // Busy or brief server hiccups: back off and retry before giving up.
-                    guard attempts < 2, !Task.isCancelled else { throw error }
-                    attempts += 1
-                    try await Task.sleep(for: .seconds(attempts == 1 ? 2 : 5))
-                }
+        }
+        try await withThrowingTaskGroup(of: (RouteEdges.Edge, Key, Leg).self) { group in
+            var next = 0
+            func launch() {
+                guard next < pending.count else { return }
+                let (edge, key) = pending[next]
+                let a = items[edge.from], b = items[edge.to]
+                next += 1
+                group.addTask { @MainActor in (edge, key, try await self.lookup(a, b)) }
+            }
+            for _ in 0..<parallel { launch() }
+            while let done = try await group.next() {
+                let (edge, key, leg) = done
+                found[edge] = leg
+                if leg.seconds.isFinite { cache[key] = (Date(), leg) }
+                progress(1)
+                launch()
             }
         }
         return found
+    }
+
+    /// One drive-time lookup, with a pause and retry if Apple Maps is busy.
+    private func lookup(_ a: MKMapItem, _ b: MKMapItem) async throws -> Leg {
+        var attempts = 0
+        while true {
+            try await waitTurn()
+            let request = MKDirections.Request()
+            request.source = a
+            request.destination = b
+            request.transportType = .automobile
+            let directions = MKDirections(request: request)
+            active = directions
+            do {
+                let eta = try await directions.calculateETA()
+                return Leg(seconds: eta.expectedTravelTime, miles: eta.distance / 1609.344)
+            } catch let error as MKError where error.code == .directionsNotFound {
+                return .missing
+            } catch let error as MKError where error.code == .loadingThrottled && attempts == 0 {
+                attempts += 1
+                try await Task.sleep(for: .seconds(15))
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                guard attempts < 2, !Task.isCancelled else { throw error }
+                attempts += 1
+                try await Task.sleep(for: .seconds(attempts == 1 ? 2 : 5))
+            }
+        }
     }
 
     /// The drawn road line for one leg of the chosen route.

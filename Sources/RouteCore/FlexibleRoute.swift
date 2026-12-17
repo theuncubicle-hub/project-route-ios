@@ -169,12 +169,23 @@ public enum FlexibleRoute {
     public static func solve(_ trip: FlexibleTrip, objective: Plan.Objective,
                              straightMiles: (Int, Int) -> Double,
                              fetch: ([RouteEdges.Edge]) async throws -> [RouteEdges.Edge: Leg],
-                             maxRounds: Int = 30, routesPerRound: Int = 3) async throws -> FlexibleOutcome {
+                             maxRounds: Int = 30, routesPerRound: Int = 2) async throws -> FlexibleOutcome {
         var known: [RouteEdges.Edge: Leg] = [:]
+        /// Starts at the never-slower bound; once a few real legs are in, tightens to well under this
+        /// trip's own average speed (70% of it), so only legs far faster than the area's roads could be misjudged.
+        func guide() -> Calibration {
+            let samples = known.map { (straightMiles: straightMiles($0.key.from, $0.key.to), real: $0.value) }
+            let usable = samples.filter { $0.straightMiles > 0.5 && $0.real.seconds.isFinite }
+            guard usable.count >= 4 else { return .bound }
+            let average = Calibration.learned(samples)
+            return Calibration(milesFactor: max(Calibration.bound.milesFactor, average.milesFactor * 0.85),
+                               secondsPerMile: max(Calibration.bound.secondsPerMile, average.secondsPerMile * 0.7))
+        }
         func matrix() -> [[Leg]] {
-            (0..<trip.nodeCount).map { i in
+            let calibration = guide()
+            return (0..<trip.nodeCount).map { i in
                 (0..<trip.nodeCount).map { j in
-                    i == j ? .zero : (known[RouteEdges.Edge(i, j)] ?? Calibration.bound.guess(straightMiles(i, j)))
+                    i == j ? .zero : (known[RouteEdges.Edge(i, j)] ?? calibration.guess(straightMiles(i, j)))
                 }
             }
         }
