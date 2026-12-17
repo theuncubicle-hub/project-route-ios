@@ -57,9 +57,15 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - Ads in the app (branch `ads-home-banner`): GoogleMobileAds 12.14.0 (+ UMP 3.x) in `project.yml`, `Config/Info.plist` with the real AdMob app ID and Google's SKAdNetwork ID, `App/Ads.swift` (`AdsController` consent at every launch, `HomeBanner` 320x50 on Home only), Privacy Choices button in Settings when required. Debug builds use Google's sample banner unit. No ATT prompt.
 - App name research: no App Store app and no USPTO record found for "TidyRoute" or "Errandry". The only USPTO hit for "Stopsy" is a dead 1988 furniture-display mark (class 20). Crowded or taken: Errandly, Loop, NextStop, Stoptimizer, Route Wise, LoopWise. This is not legal clearance.
 
+### 2026-12-17, end of session (Claude)
+
+- [PR #4](https://github.com/theuncubicle-hub/project-route-ios/pull/4) merged: app renamed **Stopsy** (owner's choice); AdMob app renamed Stopsy; consent + Home-only banner (no ATT). Simulator screenshots confirmed the test banner shows on Home only.
+- TestFlight uploads of the ads build failed twice at export: Apple rejected the unsigned `GoogleMobileAds` and `UserMessagingPlatform` frameworks inside the archive ("Invalid Signature"). `Scripts/testflight.sh` now prints the stage and redacted Xcode error lines, and ad-hoc signs embedded frameworks and the app before the cloud-signed export (same approach as the ORBIT repo). [Run 50105388554](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50105388554) was queued for a GitHub macOS runner when the session ended. Check its result first.
+- App Store Connect signed the owner out mid-session. Builds 7.1 and the ads build are **not yet added** to Owner Testing or Family, and the App Store Connect app name is still "Uncubicle Route Planner".
+
 ### Next steps
 
-1. Owner signs back in to App Store Connect, then add builds 7.1 and the ads build to Owner Testing and Family (Family got 6.1 via Beta App Review).
+1. Confirm run 50105388554 uploaded; if not, read its redacted error lines. Owner signs back in to App Store Connect, then add build 7.1 and the ads build to Owner Testing and Family (owner approved Family for both).
 2. Owner chose the name **Stopsy** (display name, in-app title and policy pages updated on `ads-home-banner`) and **no ATT prompt**. Still to do: rename the App Store Connect record and AdMob app to Stopsy (needs owner sign-in to App Store Connect), and update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
 2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
 3. Device checklist in VALIDATION.md.
