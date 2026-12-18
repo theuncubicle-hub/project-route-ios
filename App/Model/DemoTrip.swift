@@ -35,7 +35,7 @@ enum DemoTrip {
 
     /// Sample sentence for the Plan by Voice screenshot (no microphone in the simulator).
     static var spoken: String {
-        screen == "voice" ? "Grab a coffee and drop it off at City Hall, then I still need Walmart and Costco." : ""
+        screen == "voice" ? "Grab a coffee and drop it off at City Hall, then I still need Walmart and UPS Target." : ""
     }
 }
 #endif
