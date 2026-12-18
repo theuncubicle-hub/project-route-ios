@@ -9,7 +9,6 @@ struct RouteView: View {
     @AppStorage(AppSettings.priceKey) private var price = 0.0
     @AppStorage(AppSettings.tripsKey) private var savedData = Data()
     @State private var showEditor = false
-    @State private var showComparison = false
     @State private var saved = false
     @State private var demoLocations: Place?
     @Environment(\.openURL) private var openURL
@@ -40,17 +39,12 @@ struct RouteView: View {
                     }
             }
         }
-        .navigationDestination(isPresented: $showComparison) { ComparisonView() }
         .sheet(item: $demoLocations) { ChooseLocationSheet(place: $0) }
         #if DEBUG
         .task {
             if DemoTrip.screen == "locations" {
                 while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
                 demoLocations = trip.stops.first { trip.flexible[$0.id] != nil }
-            }
-            if DemoTrip.screen == "comparison" {
-                try? await Task.sleep(for: .seconds(1))
-                showComparison = true
             }
         }
         #endif
@@ -84,7 +78,6 @@ struct RouteView: View {
                     if trip.replanOffer { ReplanBanner() }
                     VStack(alignment: .leading, spacing: 16) {
                         timeline
-                        savingsButton(plan)
                     }
                     .opacity(trip.isRefreshing ? 0.35 : 1)
                     .allowsHitTesting(!trip.isRefreshing)
@@ -174,29 +167,6 @@ struct RouteView: View {
             }
         }
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    @ViewBuilder private func savingsButton(_ plan: Plan) -> some View {
-        Button { showComparison = true } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "leaf.fill")
-                    .foregroundStyle(.green)
-                if let original = plan.original, original.seconds - plan.estimate.seconds >= 60 {
-                    Text("Saves \(Format.duration(original.seconds - plan.estimate.seconds)) vs. your order")
-                } else {
-                    Text("Compare with your order")
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.primary)
-            .padding(16)
-            .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
     }
 
     /// Apple Maps takes every stop in order on iOS 18.4 and later; earlier versions get the first stop.
