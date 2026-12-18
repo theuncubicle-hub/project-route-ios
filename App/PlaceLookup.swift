@@ -189,8 +189,14 @@ enum PlaceLookup {
     static func resolve(_ query: String, kind: TripUnderstanding.Kind, near reference: CLLocation?) async -> (Place, FlexibleStop?)? {
         let items = await search(query, near: reference)
         guard let top = items.first else { return nil }
-        if kind == .specific { return (Place(item: top), nil) }
+        // Same-named places (two "City Hall"s): take the nearest one.
+        var nearest = top
+        if let reference {
+            nearest = items.filter { sameBrand($0, top) }
+                .min { location($0).distance(from: reference) < location($1).distance(from: reference) } ?? top
+        }
+        if kind == .specific { return (Place(item: nearest), nil) }
         let option = flexibleOption(query: query, items: items, near: reference, anyOfType: kind == .anyOfType)
-        return (Place(item: option?.pool.first ?? top), option)
+        return (Place(item: option?.pool.first ?? nearest), option)
     }
 }
