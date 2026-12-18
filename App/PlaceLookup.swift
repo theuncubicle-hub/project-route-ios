@@ -43,14 +43,31 @@ enum PlaceLookup {
         CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)
     }
 
-    /// Map search near `reference`, in relevance order.
+    /// How far from the trip a spoken or "best on route" place may be (about 25 miles).
+    static let nearbyRadius: CLLocationDistance = 40_000
+
+    /// Apple Maps search that only returns places within `radius` meters of `center`.
+    /// Apple Maps treats the search area as a hint, so far-away results (a UPS in California) are dropped here.
+    static func search(_ query: String, around center: CLLocationCoordinate2D, radius: CLLocationDistance,
+                       pointsOnly: Bool) async -> [MKMapItem] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = pointsOnly ? [.pointOfInterest] : [.pointOfInterest, .address]
+        request.region = MKCoordinateRegion(center: center, latitudinalMeters: radius * 2, longitudinalMeters: radius * 2)
+        if #available(iOS 18.0, *) { request.regionPriority = .required }
+        let here = CLLocation(latitude: center.latitude, longitude: center.longitude)
+        let items = (try? await MKLocalSearch(request: request).start().mapItems) ?? []
+        return items.filter { location($0).distance(from: here) <= radius * 1.2 }
+    }
+
+    /// Map search near `reference`, in relevance order. Without a reference (location off), anywhere.
     static func search(_ query: String, near reference: CLLocation?) async -> [MKMapItem] {
+        if let reference {
+            return await search(query, around: reference.coordinate, radius: nearbyRadius, pointsOnly: isCategory(query))
+        }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         request.resultTypes = isCategory(query) ? [.pointOfInterest] : [.pointOfInterest, .address]
-        if let reference {
-            request.region = MKCoordinateRegion(center: reference.coordinate, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
-        }
         return (try? await MKLocalSearch(request: request).start().mapItems) ?? []
     }
 
@@ -103,7 +120,9 @@ enum PlaceLookup {
             label = brandLabel(query: query, top: top)
             needed = 3
         }
-        let sorted = reference.map { here in pool.sorted { location($0).distance(from: here) < location($1).distance(from: here) } } ?? pool
+        // Only locations near the trip; a same-named store far away is never a candidate.
+        let near = reference.map { here in pool.filter { location($0).distance(from: here) <= nearbyRadius * 1.2 } } ?? pool
+        let sorted = reference.map { here in near.sorted { location($0).distance(from: here) < location($1).distance(from: here) } } ?? near
         let nearby = Array(distinctLocations(sorted).prefix(25))
         return nearby.count >= needed
             ? FlexibleStop(label: label, query: query, anyOfType: anyOfType || isCategory(query), pool: nearby) : nil
@@ -114,13 +133,12 @@ enum PlaceLookup {
     static func searchAround(_ option: FlexibleStop, anchors: [CLLocationCoordinate2D]) async -> [MKMapItem] {
         var found = option.pool
         for anchor in anchors {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = option.query
-            request.resultTypes = option.anyOfType ? [.pointOfInterest] : [.pointOfInterest, .address]
-            request.region = MKCoordinateRegion(center: anchor, latitudinalMeters: 16_000, longitudinalMeters: 16_000)
-            guard let items = try? await MKLocalSearch(request: request).start().mapItems else { continue }
+            let items = await search(option.query, around: anchor, radius: 8_000, pointsOnly: option.anyOfType)
             found += items.filter { belongs($0, to: option) }
         }
+        // Drop anything far from every part of the trip (older pools may hold distant matches).
+        let spots = anchors.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+        found = found.filter { item in spots.isEmpty || spots.contains { $0.distance(from: location(item)) <= nearbyRadius } }
         return distinctLocations(found)
     }
 

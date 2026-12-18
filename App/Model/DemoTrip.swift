@@ -1,7 +1,7 @@
 #if DEBUG
 import MapKit
 
-/// Debug-only sample trip for simulator screenshots. Launch with `-demoScreen home|editor|search|voice|route|comparison`.
+/// Debug-only sample trip for simulator screenshots. Launch with `-demoScreen home|editor|search|voice|route|locations`.
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }

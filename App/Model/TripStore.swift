@@ -630,7 +630,9 @@ final class TripStore {
                 let short = FlexibleRoute.shortlist(solving, objective: goal, straightMiles: straight)
                 var checked = 0
                 roads.clearFailure()
-                let outcome = try await FlexibleRoute.solve(short, objective: goal, straightMiles: straight) { edges in
+                // No "vs. your order" comparison (owner decision), so the order the stops were added in isn't looked up.
+                let outcome = try await FlexibleRoute.solve(short, objective: goal, straightMiles: straight,
+                                                            compareWithOriginal: false) { edges in
                     try await self.roads.legs(edges, items: nodes) { count in
                         checked += count
                         self.progress = "Checking roads · \(checked)"

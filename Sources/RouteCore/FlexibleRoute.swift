@@ -169,7 +169,8 @@ public enum FlexibleRoute {
     public static func solve(_ trip: FlexibleTrip, objective: Plan.Objective,
                              straightMiles: (Int, Int) -> Double,
                              fetch: ([RouteEdges.Edge]) async throws -> [RouteEdges.Edge: Leg],
-                             maxRounds: Int = 30, routesPerRound: Int = 2) async throws -> FlexibleOutcome {
+                             maxRounds: Int = 30, routesPerRound: Int = 2,
+                             compareWithOriginal: Bool = true) async throws -> FlexibleOutcome {
         var known: [RouteEdges.Edge: Leg] = [:]
         /// Legs the road service couldn't answer (busy or offline). They use a typical-speed estimate.
         var unavailable = Set<RouteEdges.Edge>()
@@ -219,8 +220,9 @@ public enum FlexibleRoute {
         }
         let result = candidates[0]
         // Real legs for the user's own order too, so the savings are honest.
-        let original = Array(1...trip.candidates.count)
-        try await learn(edges(trip, choice: result.choice, order: original))
+        if compareWithOriginal {
+            try await learn(edges(trip, choice: result.choice, order: Array(1...trip.candidates.count)))
+        }
         let full = matrix()
         let nodes = [0] + result.choice + (trip.endNode.map { [$0] } ?? [])
         let sub = nodes.map { i in nodes.map { j in i == j ? Leg.zero : full[i][j] } }
