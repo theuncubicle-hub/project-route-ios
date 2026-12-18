@@ -77,7 +77,10 @@ public struct SpokenTrip: Equatable {
             let addsOnly = [" still ", " also ", " too", " as well"].contains { (" " + lower + " ").contains($0) }
             if let previous = lastPlace, previous != index, !(addsOnly && pendingLink == .then) {
                 switch pendingLink {
-                case .then, .before: rules.insert(Rule(first: previous, then: index))
+                // "Dunkin', then Rocky Mountain Classical" means straight there: back-to-back.
+                case .then: rules.insert(Rule(first: previous, then: index, backToBack: true))
+                // "the bank before Target" only sets the order.
+                case .before: rules.insert(Rule(first: previous, then: index))
                 case .after: rules.insert(Rule(first: index, then: previous))
                 case .none: break
                 }

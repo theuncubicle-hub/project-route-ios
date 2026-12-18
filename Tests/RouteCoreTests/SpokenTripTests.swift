@@ -42,4 +42,11 @@ final class SpokenTripTests: XCTestCase {
         XCTAssertEqual(trip.stops.first?.lowercased(), "coffee")
         XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
     }
+
+    /// The owner's 17.1 trip: "then" between two places means go straight there.
+    func testThenMeansStraightThere() {
+        let trip = SpokenTrip.parse("I need to go to Dunkin' then Rocky Mountain Classical and Hobby Lobby and the UPS store")
+        XCTAssertEqual(trip.stops.count, 4)
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
+    }
 }
