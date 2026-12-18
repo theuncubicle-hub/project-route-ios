@@ -151,12 +151,52 @@ enum PlaceLookup {
             || (!brand.isEmpty && (name + " ").hasPrefix(brand + " "))
     }
 
+    private static let fillerWords: Set<String> = ["the", "a", "an", "at", "store", "shop", "and", "to", "of"]
+
+    /// The meaningful words of a name: "The UPS Store" → ["ups"].
+    static func keyWords(_ text: String) -> [String] {
+        normalized(text).replacingOccurrences(of: "'", with: "")
+            .split(separator: " ").map(String.init).filter { !fillerWords.contains($0) }
+    }
+
+    /// Speech recognition sometimes runs two names together ("UPS Target"). When the match for the whole
+    /// phrase is missing one of its words, try each split; keep it only if both halves are real nearby
+    /// places whose names contain what was said (and neither half is a kind of place, like "donuts").
+    static func splitRunTogether(_ query: String, found: Place?, near reference: CLLocation?) async -> [(String, Place, FlexibleStop?)]? {
+        let words = query.split(separator: " ").map(String.init)
+        guard words.count >= 2, words.count <= 6 else { return nil }
+        if let found {
+            let name = Set(keyWords(found.name))
+            let missing = keyWords(query).filter { word in !name.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
+            guard !missing.isEmpty else { return nil }
+        }
+        for cut in 1..<words.count {
+            let left = words[..<cut].joined(separator: " "), right = words[cut...].joined(separator: " ")
+            guard !isCategory(left), !isCategory(right), !keyWords(left).isEmpty, !keyWords(right).isEmpty else { continue }
+            guard let a = await resolve(left, kind: .unknown, near: reference), matches(a.0, left),
+                  let b = await resolve(right, kind: .unknown, near: reference), matches(b.0, right) else { continue }
+            return [(left, a.0, a.1), (right, b.0, b.1)]
+        }
+        return nil
+    }
+
+    private static func matches(_ place: Place, _ said: String) -> Bool {
+        let name = Set(keyWords(place.name))
+        return keyWords(said).allSatisfy { word in name.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
+    }
+
     /// The place to show for a spoken stop, plus its flexible locations if it has several.
     static func resolve(_ query: String, kind: TripUnderstanding.Kind, near reference: CLLocation?) async -> (Place, FlexibleStop?)? {
         let items = await search(query, near: reference)
         guard let top = items.first else { return nil }
-        if kind == .specific { return (Place(item: top), nil) }
+        // Same-named places (two "City Hall"s): take the nearest one.
+        var nearest = top
+        if let reference {
+            nearest = items.filter { sameBrand($0, top) }
+                .min { location($0).distance(from: reference) < location($1).distance(from: reference) } ?? top
+        }
+        if kind == .specific { return (Place(item: nearest), nil) }
         let option = flexibleOption(query: query, items: items, near: reference, anyOfType: kind == .anyOfType)
-        return (Place(item: option?.pool.first ?? top), option)
+        return (Place(item: option?.pool.first ?? nearest), option)
     }
 }

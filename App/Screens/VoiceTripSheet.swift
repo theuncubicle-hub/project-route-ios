@@ -17,11 +17,16 @@ struct VoiceTripSheet: View {
     @State private var usedAppleIntelligence = false
     @State private var changing: Heard?
     @State private var started = false
+    /// Adding to the stops already heard instead of starting over.
+    @State private var appending = false
+    /// Everything said so far, across "Add More by Voice" rounds.
+    @State private var saidBefore = ""
+    @State private var addingManually = false
 
     private enum Phase { case listening, thinking, review }
 
     struct Heard: Identifiable {
-        let id = UUID()
+        var id = UUID()
         var query: String
         var errand: String
         var place: Place?
@@ -62,7 +67,23 @@ struct VoiceTripSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { voice.stop(); dismiss() }
+                    Button(appending && phase == .listening ? "Back" : "Cancel") {
+                        voice.stop()
+                        if appending && phase == .listening {
+                            appending = false
+                            phase = .review
+                        } else {
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $addingManually) {
+                PlaceSearch(title: "Add Stop", near: reference?.coordinate,
+                            selectFlexible: { place, option in
+                                heard.append(Heard(query: place.name, errand: "", place: place, option: option))
+                            }) { place in
+                    heard.append(Heard(query: place.name, errand: "", place: place))
                 }
             }
             .sheet(item: $changing) { item in
@@ -116,7 +137,7 @@ struct VoiceTripSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel(voice.active ? "Stop listening" : "Start listening")
 
-            Text(voice.message ?? "Tell me every stop, and what has to happen first.")
+            Text(appending ? "Say just the stops to add." : (voice.message ?? "Tell me every stop, and what has to happen first."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -222,11 +243,27 @@ struct VoiceTripSheet: View {
             }
 
             Section {
-                Text(text).foregroundStyle(.secondary)
-                Button("Speak Again", systemImage: "mic") {
+                Button("Add More by Voice", systemImage: "mic.badge.plus") {
+                    appending = true
+                    text = ""
+                    phase = .listening
+                    voice.begin()
+                }
+                .accessibilityHint("Keeps these stops and adds what you say next")
+                Button("Add a Stop", systemImage: "plus.circle") { addingManually = true }
+                    .accessibilityHint("Search for a place to add")
+            } footer: {
+                Text("Missed one? Say just the missing stops, or type one in.")
+            }
+
+            Section {
+                Text(saidBefore).foregroundStyle(.secondary)
+                Button("Start Over", systemImage: "arrow.counterclockwise") {
                     heard = []
                     rules = []
                     text = ""
+                    saidBefore = ""
+                    appending = false
                     phase = .listening
                     voice.begin()
                 }
@@ -298,8 +335,9 @@ struct VoiceTripSheet: View {
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return }
         phase = .thinking
+        saidBefore = appending && !saidBefore.isEmpty ? saidBefore + " · " + spoken : spoken
         let result = await TripUnderstanding.understand(spoken)
-        usedAppleIntelligence = result.usedAppleIntelligence
+        usedAppleIntelligence = usedAppleIntelligence || result.usedAppleIntelligence
         var items = result.trip.stops.enumerated().map { index, query in
             Heard(query: query, errand: result.errands.indices.contains(index) ? result.errands[index] : "")
         }
@@ -311,10 +349,44 @@ struct VoiceTripSheet: View {
             }
             items[index].keep = items[index].place != nil
         }
-        heard = items
-        rules = result.trip.rules.map {
+        let newRules = result.trip.rules.map {
             PickedRule(first: items[$0.first].id, then: items[$0.then].id, backToBack: $0.backToBack)
         }
+        // Two names run together ("UPS Target"): split into two stops when both are real places nearby.
+        // A split stop's order rules move to its first half.
+        var expanded: [Heard] = []
+        for item in items {
+            if item.option == nil, let parts = await PlaceLookup.splitRunTogether(item.query, found: item.place, near: reference) {
+                var first = true
+                for part in parts {
+                    // The first half keeps the original id so its order rules still point at it.
+                    var piece = Heard(query: part.0, errand: first ? item.errand : "", place: part.1, option: part.2)
+                    if first { piece.id = item.id }
+                    expanded.append(piece)
+                    first = false
+                }
+            } else {
+                expanded.append(item)
+            }
+        }
+        if appending {
+            // Keep what was already heard; skip anything said twice.
+            let fresh = expanded.filter { new in
+                !heard.contains { old in
+                    guard let a = old.place, let b = new.place else { return false }
+                    return CLLocation(latitude: a.coordinate.latitude, longitude: a.coordinate.longitude)
+                        .distance(from: CLLocation(latitude: b.coordinate.latitude, longitude: b.coordinate.longitude)) < 30
+                        || (old.option != nil && old.option?.label == new.option?.label)
+                }
+            }
+            let kept = Set(fresh.map(\.id))
+            heard += fresh
+            rules += newRules.filter { kept.contains($0.first) && kept.contains($0.then) }
+        } else {
+            heard = expanded
+            rules = newRules
+        }
+        appending = false
         phase = .review
     }
 
