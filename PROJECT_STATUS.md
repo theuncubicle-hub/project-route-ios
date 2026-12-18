@@ -29,6 +29,11 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 
 ## Shared work log (ChatGPT and Claude alternate on this repo)
 
+### 2026-12-17 (night) — Claude: "then" means straight there
+- 17.1 added to Owner Testing. 6.1 cleared Beta Review; **18.1** (same code as 17.1, uploaded external-eligible) added to Family and submitted for beta review.
+- Owner test of 17.1: Choose Location listed the right UPS, but the trip routed Dunkin' → UPS → Hobby Lobby → RMCA because the voice rule was "anytime before" (spoken "then"). Fix: `SpokenTrip` "then" links are back-to-back (before/after stay anytime); Apple Intelligence instructions say the same. Rows now read "Sometime before X · stops can come between" vs "Right before X"; menu item renamed "Go Straight There (Back-to-Back)". Test `testThenMeansStraightThere` (34 pass, core-ci 50208689245).
+- Next: upload, Owner Testing; Family once 18.1 review clears; App Privacy label.
+
 ### 2026-12-17 (evening) — Claude: every chain location + Choose Location
 Owner feedback on 16.1: "Any UPS" picked the far-south UPS Store although one sat between Dunkin' and RMCA; no way to pick a different location. Owner chose: best = least total trip time; Choose Location list; search around the whole trip; chains default to best on route.
 - Cause: one MKLocalSearch batch per stop; only 3 candidates kept by nearness to fixed stops; drive-time guess (×1.15 at 50 mph) could be slower than real fast roads (Powers Blvd), so good locations were never looked up.
