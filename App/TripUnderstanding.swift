@@ -57,7 +57,7 @@ enum TripUnderstanding {
             Use kind specific for one particular place (a school, a person's house, an address), and brand for a chain where any location will do (Starbucks, Hobby Lobby, UPS Store).
             Do not include errands in the place name, do not invent places, and do not add the driver's home unless they say to stop there.
             Add an order rule only when the order is required: they said then, first, before or after, or something is picked up at one place and dropped off or delivered at another.
-            Set backToBack to true when something picked up is delivered or dropped off at the other stop, so nothing should come between them.
+            Set backToBack to true when something picked up is delivered or dropped off at the other stop, or when they say "then", "next" or "right after" to go straight from one place to the other, so nothing should come between them. Use false only for "before" or "after" without going straight there.
             Rule indexes are zero-based positions in your stops list.
             """)
         let response = try await session.respond(to: speech, generating: HeardTrip.self)

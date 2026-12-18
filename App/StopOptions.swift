@@ -38,7 +38,7 @@ struct StopRow: View {
                             if rule.backToBack {
                                 Button("Allow Stops in Between", systemImage: "arrow.down") { trip.toggleBackToBack(rule) }
                             } else if trip.canLinkBackToBack(first: first, then: then) {
-                                Button("Make Back-to-Back", systemImage: "link") { trip.toggleBackToBack(rule) }
+                                Button("Go Straight There (Back-to-Back)", systemImage: "link") { trip.toggleBackToBack(rule) }
                             }
                             Button("Remove This Order", systemImage: "xmark.circle") { trip.removeRule(rule) }
                         }
@@ -89,18 +89,20 @@ struct StopRow: View {
                             .lineLimit(1)
                     }
                     ForEach(trip.rules.filter { $0.first == place.id }, id: \.self) { rule in
-                        Label((rule.backToBack ? "Right before " : "Before ") + trip.displayName(rule.then),
+                        Label(rule.backToBack ? "Right before " + trip.displayName(rule.then)
+                                              : "Sometime before " + trip.displayName(rule.then) + " · stops can come between",
                               systemImage: rule.backToBack ? "link" : "arrow.down")
                             .font(.footnote)
                             .foregroundStyle(Color.accentColor)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                     ForEach(trip.rules.filter { $0.then == place.id }, id: \.self) { rule in
-                        Label((rule.backToBack ? "Right after " : "After ") + trip.displayName(rule.first),
+                        Label(rule.backToBack ? "Right after " + trip.displayName(rule.first)
+                                              : "Sometime after " + trip.displayName(rule.first) + " · stops can come between",
                               systemImage: rule.backToBack ? "link" : "arrow.up")
                             .font(.footnote)
                             .foregroundStyle(Color.accentColor)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                     if let window = trip.windows[place.id] {
                         Label("Arrive by \(Format.time(window.latest))", systemImage: "clock")
