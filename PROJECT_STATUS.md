@@ -29,6 +29,11 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 
 ## Shared work log (ChatGPT and Claude alternate on this repo)
 
+### 2026-12-17 (11 pm) — Claude: new TidyRoute icon
+- Owner wanted the Stopsy-style icon (route + map arrow) reworked for the TidyRoute name. Drew three T-route options in the same navy #0B2653 / mint #5CEFD6 / white; owner picked **B**: route starts at a white ring under the T, climbs the stem, turns right into a white map arrow, with a left arm completing the T. Centered (bounding box within 1 px of center).
+- `App/Assets.xcassets/AppIcon.appiconset/Route.png` replaced (1024×1024, RGB, no alpha); `docs/icon.svg` (support site favicon) updated to match.
+- **Build 22.1** (run 50234436589) in Owner Testing and Family (submitted for beta review).
+
 ### 2026-12-17 (late night) — Claude: add missed stops in Plan by Voice
 - Owner: if voice misses a stop (e.g. "UPS Target" heard as one place), let the user add another stop by hand or by voice after the first pass.
 - `VoiceTripSheet`: review screen has **Add More by Voice** (keeps current stops, listens again, appends new ones, skips duplicates; Back returns to the list) and **Add a Stop** (PlaceSearch incl. "Any <brand>"). "Speak Again" became **Start Over**; "What you said" shows every round.
