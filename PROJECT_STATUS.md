@@ -29,6 +29,12 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 
 ## Shared work log (ChatGPT and Claude alternate on this repo)
 
+### 2026-12-17 (late night) — Claude: add missed stops in Plan by Voice
+- Owner: if voice misses a stop (e.g. "UPS Target" heard as one place), let the user add another stop by hand or by voice after the first pass.
+- `VoiceTripSheet`: review screen has **Add More by Voice** (keeps current stops, listens again, appends new ones, skips duplicates; Back returns to the list) and **Add a Stop** (PlaceSearch incl. "Any <brand>"). "Speak Again" became **Start Over**; "What you said" shows every round.
+- `PlaceLookup.splitRunTogether`: when the match for a multi-word phrase misses one of its words, tries each split and keeps it only if both halves are real nearby places whose names contain the words (never splits off a kind of place like "donuts"). Same-named places ("City Hall") now resolve to the nearest.
+- core-ci 50217445388 passed; screenshots 50215291019 show "UPS Target" → Any UPS + Any Target.
+
 ### 2026-12-17 (late) — Claude: TestFlight feedback from Curtis (18.1)
 - "Sending me to UPS in California by voice": voice resolved "UPS" to a UPS Access Point in Vallejo, CA (951 mi); MKLocalSearch region is only a hint. Fix: `PlaceLookup.search(_:around:radius:pointsOnly:)` sets `regionPriority = .required` (iOS 18+) and drops results farther than the radius (25 mi for spoken places, 8 km boxes for trip-area chain searches); flexible pools are limited to locations near the trip.
 - "Don't say it saves time vs. my order": owner chose to remove it entirely. Removed the savings banner and ComparisonView; solve no longer looks up the user's-order legs (`compareWithOriginal: false`), which also saves lookups.
