@@ -32,7 +32,8 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 ### 2026-12-17 (late) — Claude: TestFlight feedback from Curtis (18.1)
 - "Sending me to UPS in California by voice": voice resolved "UPS" to a UPS Access Point in Vallejo, CA (951 mi); MKLocalSearch region is only a hint. Fix: `PlaceLookup.search(_:around:radius:pointsOnly:)` sets `regionPriority = .required` (iOS 18+) and drops results farther than the radius (25 mi for spoken places, 8 km boxes for trip-area chain searches); flexible pools are limited to locations near the trip.
 - "Don't say it saves time vs. my order": owner chose to remove it entirely. Removed the savings banner and ComparisonView; solve no longer looks up the user's-order legs (`compareWithOriginal: false`), which also saves lookups.
-- core-ci 50211368413 passed. 18.1 cleared beta review and is live for Family.
+- core-ci 50211368413 passed. 18.1 cleared beta review and is live for Family. **Build 20.1** (run 50212049602) added to Owner Testing and Family (submitted for beta review).
+- Next: App Privacy label; watch for new tester feedback.
 
 ### 2026-12-17 (night) — Claude: "then" means straight there
 - 17.1 added to Owner Testing. 6.1 cleared Beta Review; **18.1** (same code as 17.1, uploaded external-eligible) added to Family and submitted for beta review.
