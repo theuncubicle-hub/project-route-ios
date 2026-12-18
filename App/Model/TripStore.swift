@@ -631,13 +631,12 @@ final class TripStore {
                 var checked = 0
                 roads.clearFailure()
                 // No "vs. your order" comparison (owner decision), so the order the stops were added in isn't looked up.
-                let outcome = try await FlexibleRoute.solve(short, objective: goal, straightMiles: straight,
-                                                            compareWithOriginal: false) { edges in
+                let outcome = try await FlexibleRoute.solve(short, objective: goal, straightMiles: straight, fetch: { edges in
                     try await self.roads.legs(edges, items: nodes) { count in
                         checked += count
                         self.progress = "Checking roads · \(checked)"
                     }
-                }
+                }, compareWithOriginal: false)
                 try Task.checkCancellation()
                 // Nothing answered at all: offline, so say so rather than show a guessed route.
                 if outcome.known.isEmpty, let failure = roads.lastFailure { throw failure }
