@@ -164,3 +164,4 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - Names like "Kingpin Bowling Alley" are no longer split into two stops.
 - New `UITests/` run in the `screens` job of core-ci: real taps and drags on Plan and Your route.
 - "Then finish at X" (owner's 23.1 screenshots) only sets the final stop; it no longer ties X to the stop said before it. "A, B, then C" puts C after both. When the parser and Apple Intelligence hear the same stops, order rules come from the parser.
+- Merged to main with the owner's approval. TestFlight run 50526548248 uploaded **build 24.1** (external-eligible). Next: add 24.1 to Family and Owner Testing in App Store Connect (the desktop browser was offline).
