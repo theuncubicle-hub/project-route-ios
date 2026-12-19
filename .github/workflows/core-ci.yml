@@ -33,3 +33,16 @@ jobs:
           done
       - run: xcodegen generate --spec commerce.yml
       - run: xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  screens:
+    # Taps and drags on the real screens in a simulator.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash Scripts/select-xcode.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Test taps and drags
+        run: |
+          xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=latest' \
+            -resultBundlePath "$RUNNER_TEMP/screens.xcresult" test

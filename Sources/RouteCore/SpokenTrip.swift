@@ -27,11 +27,22 @@ public struct SpokenTrip: Equatable {
     public var arriveStop: Int?
     /// "Leave at 11:30".
     public var leave: SpokenClock?
+    /// "End at the movies" or "last stop is the movies": the stop said to be the final one.
+    public var finalStop: Int?
 
     public init(stops: [String], rules: [Rule]) {
         self.stops = stops
         self.rules = rules
     }
+
+    /// Whether any words set an order. A plain list of places doesn't.
+    public static func saysOrder(_ speech: String) -> Bool {
+        speech.range(of: #"\b(then|before|after|afterwards|first|next|last|lastly|finally|end|finish|drop|deliver|bring|give|take (it|them|that))\b"#,
+                     options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Lead-ins that name the final stop, removed before reading the place.
+    private static let finalLead = #"^\s*(?:(?:i|we)(?:'ll|'d)?\s+)?(?:(?:want|need|have|like|would like)\s+to\s+)?(?:(?:finally|lastly)\b|(?:end|finish)(?:\s+up)?\s+(?=(?:at|in)\b)|(?:my|the|our)?\s*(?:last|final)\s+stop\s+(?:is|will be|should be|at)\b)\s*"#
 
     private enum Link { case none, then, before, after }
 
@@ -58,6 +69,7 @@ public struct SpokenTrip: Equatable {
         var token = ""
         var minutes: [Int: Int] = [:]
         var arriveStop: Int?
+        var finalStop: Int?
 
         /// Ends the current clause. `next` is how the following clause connects to this one.
         func flush(_ next: Link) {
@@ -73,6 +85,11 @@ public struct SpokenTrip: Equatable {
                 clause = pieces[0] + " " + pieces[2...].joined(separator: " ")
             }
             clause = clause.split(separator: " ").joined(separator: " ")
+            var isFinal = false
+            if let lead = clause.range(of: finalLead, options: [.regularExpression, .caseInsensitive]) {
+                isFinal = true
+                clause = String(clause[lead.upperBound...])
+            }
             defer {
                 if next != .none { pendingLink = next }
                 if let lastPlace {
@@ -116,6 +133,7 @@ public struct SpokenTrip: Equatable {
                 pickupAt = nil
             }
             if isPickup { pickupAt = index }
+            if isFinal { finalStop = index }
             lastPlace = index
             pendingLink = .none
         }
@@ -143,6 +161,7 @@ public struct SpokenTrip: Equatable {
         trip.arrive = timing.arrive
         trip.arriveStop = arriveStop
         trip.leave = timing.leave
+        trip.finalStop = finalStop
         return trip
     }
 

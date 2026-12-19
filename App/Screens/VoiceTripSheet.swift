@@ -24,9 +24,15 @@ struct VoiceTripSheet: View {
     /// Everything said so far, across "Add More by Voice" rounds.
     @State private var saidBefore = ""
     @State private var addingManually = false
-    /// A clock time that was said: arrive by (at `finalStop`) or leave at.
+    /// A clock time that was said: arrive by (at the final stop) or leave at.
     @State private var timing: TripTiming?
-    @State private var finalStop: UUID?
+    /// Where the trip ends. Nothing is assumed: until it's said or picked, the review asks.
+    @State private var ending: Ending?
+    /// Visit the stops in the order they were said.
+    @State private var asSaid = false
+
+    private enum Ending: Hashable { case stop(UUID), start, fastest }
+    private var finalStop: UUID? { if case .stop(let id) = ending { return id } else { return nil } }
 
     private enum Phase { case listening, thinking, review }
 
@@ -186,8 +192,14 @@ struct VoiceTripSheet: View {
                 VStack(spacing: 14) {
                     said
                     if timing != nil { time }
+                    if readyCount > 1 && trip.stops.isEmpty {
+                        ChoiceBar(options: [(false, "Best order"), (true, "As I said it")], selection: $asSaid)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel("Order of stops")
+                    }
                     heardStops
-                    if !rules.isEmpty { order }
+                    endsAt
+                    if !rules.isEmpty && !asSaid { order }
                     Button {
                         appending = true
                         text = ""
@@ -244,21 +256,7 @@ struct VoiceTripSheet: View {
                     .padding(.vertical, 10)
                 Theme.line.frame(height: 1)
                 HStack {
-                    if arriving {
-                        Menu {
-                            Picker("Final stop", selection: $finalStop) {
-                                ForEach(heard.filter { $0.place != nil }) { Text(title($0)).tag(Optional($0.id)) }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text("At " + (heard.first { $0.id == finalStop }.map { title($0) } ?? "your last stop")).lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                            }
-                            .font(.body.weight(.semibold))
-                            .frame(minHeight: 44)
-                        }
-                        .accessibilityHint("Changes which stop is last")
-                    }
+                    if arriving, let name = endName { Text("At " + name).foregroundStyle(Theme.quiet).lineLimit(1) }
                     Spacer(minLength: 12)
                     Button("No set time") { self.timing = nil }.font(.subheadline.weight(.semibold)).fixedSize()
                 }
@@ -269,10 +267,46 @@ struct VoiceTripSheet: View {
         }
     }
 
+    /// The place the trip ends, if it's known.
+    private var endName: String? {
+        switch ending {
+        case .stop(let id): return heard.first { $0.id == id }.map { title($0) }
+        case .start: return "your start"
+        case .fastest: return "whichever stop is last"
+        case nil: return trip.endChosen ? (trip.finalPlace?.name ?? trip.endValue) : nil
+        }
+    }
+
+    private var endsAt: some View {
+        Menu {
+            Picker("Where does the trip end?", selection: $ending) {
+                ForEach(heard.filter { $0.place != nil }) { Text(title($0)).tag(Optional(Ending.stop($0.id))) }
+                Text("Back to my start").tag(Optional(Ending.start))
+                if readyCount > 1 && !asSaid { Text("Wherever is fastest").tag(Optional(Ending.fastest)) }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "flag.checkered").font(.title3).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Where does the trip end?").font(.subheadline).foregroundStyle(Theme.quiet)
+                    Text(endName.map { Format.capitalized($0) } ?? "Choose your final stop").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .card()
+    }
+
     private var heardStops: some View {
         VStack(spacing: 0) {
             ForEach($heard) { $item in
-                let final = timing?.kind == "arrive" && item.id == finalStop
+                let final = item.id == finalStop
                 HStack(spacing: 10) {
                     Menu {
                         Button("Choose a different place", systemImage: "mappin.and.ellipse") { changing = item }
@@ -334,7 +368,7 @@ struct VoiceTripSheet: View {
     private func remove(_ id: UUID) {
         heard.removeAll { $0.id == id }
         rules.removeAll { $0.first == id || $0.then == id }
-        if finalStop == id { finalStop = heard.last { $0.place != nil }?.id }
+        if finalStop == id { ending = nil }
     }
 
     private func startOver() {
@@ -343,7 +377,8 @@ struct VoiceTripSheet: View {
         text = ""
         saidBefore = ""
         timing = nil
-        finalStop = nil
+        ending = nil
+        asSaid = false
         appending = false
         phase = .listening
         voice.begin()
@@ -352,8 +387,7 @@ struct VoiceTripSheet: View {
     private var readyCount: Int { heard.filter { $0.keep && $0.place != nil }.count }
 
     private var addTitle: String {
-        let endKnown = trip.endChosen || timing?.kind == "arrive"
-        if trip.start != nil && endKnown { return "Find the best route" }
+        if trip.start != nil && (trip.endChosen || ending != nil) { return asSaid ? "See times for my order" : "Find the best route" }
         return readyCount == 1 ? "Add 1 stop" : "Add \(readyCount) stops"
     }
 
@@ -437,13 +471,14 @@ struct VoiceTripSheet: View {
         }
         if let date = result.trip.arrive?.date(now: Date(), calendar: .current) {
             timing = .arriveBy(date)
-            finalStop = result.trip.arriveStop.flatMap { items.indices.contains($0) ? items[$0].id : nil }
         } else if let date = result.trip.leave?.date(now: Date(), calendar: .current) {
             timing = .leaveAt(date)
         }
-        // The time applies to a stop that was found, else the last one heard.
+        // "End at the movies", or the stop an arrival time was said about. Otherwise the review asks.
         let usable = heard.filter { $0.keep && $0.place != nil }
-        if !usable.contains(where: { $0.id == finalStop }) { finalStop = usable.last?.id }
+        let said = (result.trip.finalStop ?? result.trip.arriveStop).flatMap { items.indices.contains($0) ? items[$0].id : nil }
+        if let said, usable.contains(where: { $0.id == said }) { ending = .stop(said) }
+        if ending == nil, !trip.endChosen, trip.stops.isEmpty, usable.count == 1, let only = usable.first { ending = .stop(only.id) }
         appending = false
         phase = .review
     }
@@ -456,20 +491,19 @@ struct VoiceTripSheet: View {
             if let minutes = item.minutes { trip.setMinutes(minutes, at: place) }
             added[item.id] = place
         }
-        for rule in rules where rule.keep {
+        for rule in rules where rule.keep && !asSaid {
             if let first = added[rule.first], let then = added[rule.then] {
                 trip.addRule(first: first, then: then, backToBack: rule.backToBack)
             }
         }
-        if let timing {
-            if timing.kind == "arrive" {
-                let last = finalStop.flatMap { added[$0] } ?? heard.last { added[$0.id] != nil }.flatMap { added[$0.id] }
-                if trip.endKind != .open { trip.setEnd(.open) }
-                trip.setTiming(timing, finalStop: last?.id)
-            } else {
-                trip.setTiming(timing)
-            }
+        switch ending {
+        case .stop(let id): if let last = added[id] { trip.endAt(last) }
+        case .start: trip.setEnd(.start)
+        case .fastest: trip.setEnd(.open)
+        case nil: break
         }
+        if asSaid { trip.setOrder(trip.stops.map(\.id)) }
+        if let timing { trip.setTiming(timing) }
         dismiss()
         done()
     }

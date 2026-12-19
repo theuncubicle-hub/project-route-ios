@@ -12,7 +12,7 @@ private enum EndpointSearch: String, Identifiable {
 }
 
 extension View {
-    /// The same pop-up for Start and End: Current Location (start only), Home, Work or search.
+    /// A pop-up to choose the start, and a page to choose the end.
     func endpointPicker(_ choosing: Binding<Endpoint?>) -> some View {
         modifier(EndpointPicker(choosing: choosing))
     }
@@ -26,6 +26,8 @@ private struct EndpointPicker: ViewModifier {
     @AppStorage(AppSettings.workKey) private var workData = Data()
     @State private var search: EndpointSearch?
     @State private var pendingEnd: Endpoint?
+    /// Picked on the end page, done once that page has closed.
+    @State private var next: EndSheet.Choice?
     @State private var showLocationProblem = false
 
     private var home: SavedPlace? { PlaceBook.place(homeData) }
@@ -33,19 +35,24 @@ private struct EndpointPicker: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog(choosing == .start ? "Where are you starting?" : "Where should the trip end?",
-                                isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
-                                titleVisibility: .visible,
-                                presenting: choosing) { endpoint in
-                if endpoint == .start {
-                    Button("My current location") { location.request() }
-                } else {
-                    Button("At my last stop") { trip.setEnd(.open) }
-                    Button("Back to my start") { trip.setEnd(.start) }
+            .confirmationDialog("Where are you starting?",
+                                isPresented: Binding(get: { choosing == .start }, set: { if !$0 && choosing == .start { choosing = nil } }),
+                                titleVisibility: .visible) {
+                Button("My current location") { location.request() }
+                Button(home.map { "Home, \($0.name)" } ?? "Home (set it once)") { choose(.home, .start) }
+                Button(work.map { "Work, \($0.name)" } ?? "Work (set it once)") { choose(.work, .start) }
+                Button("Search for a place") { search = .start }
+            }
+            .sheet(isPresented: Binding(get: { choosing == .end }, set: { if !$0 && choosing == .end { choosing = nil } }), onDismiss: {
+                switch next {
+                case .home: choose(.home, .end)
+                case .work: choose(.work, .end)
+                case .search: search = .end
+                case nil: break
                 }
-                Button(home.map { "Home, \($0.name)" } ?? "Home (set it once)") { choose(.home, endpoint) }
-                Button(work.map { "Work, \($0.name)" } ?? "Work (set it once)") { choose(.work, endpoint) }
-                Button("Search for a place") { search = endpoint == .start ? .start : .end }
+                next = nil
+            }) {
+                EndSheet(home: home, work: work) { next = $0 }
             }
             .sheet(item: $search) { role in
                 PlaceSearch(title: title(role), near: trip.start?.coordinate) { place in

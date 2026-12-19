@@ -2,7 +2,7 @@
 import MapKit
 
 /// Debug-only sample trips for simulator screenshots. Launch with `-demoScreen` and one of:
-/// home, plan, stop, when, route, routeend, search, locations, voice, trips, routines, settings.
+/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings.
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
@@ -20,10 +20,12 @@ enum DemoTrip {
             let sam = place("Library", 38.8730, -104.7180), alex = place("Museum", 38.8580, -104.8000)
             let movies = place("Movie Theater", 38.9196, -104.8162)
             [sam, alex, movies].forEach { trip.addStop($0) }
+            if screen == "end" { return }
+            if screen == "order" { trip.setOrder([alex.id, movies.id, sam.id]) }
             trip.setEnd(.open)
             trip.setMinutes(2, at: sam)
             trip.setMinutes(2, at: alex)
-            if let time = tomorrowNoon { trip.setTiming(.arriveBy(time), finalStop: movies.id) }
+            if screen != "order", let time = tomorrowNoon { trip.setTiming(.arriveBy(time), finalStop: movies.id) }
             return
         }
         trip.addStop(place("Costco", 38.9196, -104.8162))

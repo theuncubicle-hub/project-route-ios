@@ -49,4 +49,25 @@ final class SpokenTripTests: XCTestCase {
         XCTAssertEqual(trip.stops.count, 4)
         XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 1, backToBack: true)])
     }
+
+    /// The owner's 23.1 trip: a plain list must not tie any two stops together.
+    func testListWithArrivalTimeSetsNoOrder() {
+        let speech = "Rocky Mountain Classical Academy, Starbucks, Kingpin bowling alley and the AMC movie theater by 12:45"
+        let trip = SpokenTrip.parse(speech)
+        XCTAssertEqual(trip.stops.count, 4)
+        XCTAssertTrue(trip.rules.isEmpty)
+        XCTAssertEqual(trip.arriveStop, 3)
+        XCTAssertFalse(SpokenTrip.saysOrder(speech))
+        XCTAssertTrue(SpokenTrip.saysOrder("Starbucks, then Target"))
+    }
+
+    func testFinalStopIsHeard() {
+        for speech in ["Starbucks, Kingpin, and end at AMC", "Starbucks, Kingpin, my last stop is AMC", "Starbucks, Kingpin, and finally AMC",
+                       "Starbucks, Kingpin and I want to finish up at AMC"] {
+            let trip = SpokenTrip.parse(speech)
+            XCTAssertEqual(trip.stops, ["Starbucks", "Kingpin", "AMC"], speech)
+            XCTAssertEqual(trip.finalStop, 2, speech)
+        }
+        XCTAssertNil(SpokenTrip.parse("Starbucks and Lands' End").finalStop)
+    }
 }

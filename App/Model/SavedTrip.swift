@@ -32,6 +32,8 @@ struct SavedTrip: Codable, Identifiable, Hashable {
     var flexible: [SavedFlexible?]?
     var lockFirst: Bool?
     var lockLast: Bool?
+    /// The stops stay in the saved order instead of the fastest one.
+    var ownOrder: Bool?
     var objective: String?
     /// The planned clock times, for the Trips list.
     var leaves: Date?

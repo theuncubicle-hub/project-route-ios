@@ -38,7 +38,10 @@ enum TripUnderstanding {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), appleIntelligenceAvailable, let result = try? await withModel(speech),
            !result.trip.stops.isEmpty {
-            return timed(result, from: SpokenTrip.parse(speech))
+            var checked = result
+            // A plain list of places sets no order, whatever the model thinks.
+            if !SpokenTrip.saysOrder(speech) { checked.trip.rules = [] }
+            return timed(checked, from: SpokenTrip.parse(speech))
         }
         #endif
         let trip = SpokenTrip.parse(speech)
@@ -63,6 +66,7 @@ enum TripUnderstanding {
         result.trip.arrive = parsed.arrive
         result.trip.leave = parsed.leave
         result.trip.arriveStop = parsed.arriveStop.flatMap(match)
+        result.trip.finalStop = parsed.finalStop.flatMap(match)
         let every = Set(parsed.minutes.values)
         if parsed.minutes.count == parsed.stops.count, every.count == 1, let same = every.first, parsed.stops.count > 1 {
             for index in result.trip.stops.indices { result.trip.minutes[index] = same }

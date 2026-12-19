@@ -19,6 +19,7 @@ struct HomeView: View {
     @State private var editing: EditedStop?
     @State private var saving = false
     @State private var clearing = false
+    @State private var dragging = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     private struct EditedStop: Identifiable { let id: UUID }
@@ -30,6 +31,7 @@ struct HomeView: View {
                 if trip.stops.isEmpty { empty } else { building }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(dragging)
             HomeBanner()
         }
         .page()
@@ -55,12 +57,11 @@ struct HomeView: View {
                         selectFlexible: { trip.addStop($0, flexible: $1) }) { trip.addStop($0) }
         }
         .sheet(isPresented: $planningByVoice) {
-            VoiceTripSheet(initialText: demoSpoken) { if trip.canPlan { plan() } }
+            VoiceTripSheet(initialText: demoSpoken) { afterVoice() }
         }
         .sheet(item: $editing) { stop in
             StopSheet(id: stop.id) {
-                // Let the sheet close before the next one opens.
-                Task { try? await Task.sleep(for: .seconds(0.5)); choosing = .end }
+                choose(.end)
             }
         }
         .sheet(isPresented: $timing) { TimingSheet() }
@@ -217,12 +218,18 @@ struct HomeView: View {
                 .padding(.bottom, 18)
             }
             VStack(spacing: 14) {
+                if trip.stops.count > 1 {
+                    ChoiceBar(options: [(false, "Best order"), (true, "My order")],
+                              selection: Binding(get: { trip.ownOrder }, set: { trip.keepOrder($0) }))
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("Order of stops")
+                }
                 stops
                 Button { adding = .manual } label: { Label("Add a stop", systemImage: "plus") }
                     .buttonStyle(QuietButtonStyle())
                 if trip.replanOffer { ReplanBanner() }
                 mainButton
-                Text(trip.status ?? trip.progress ?? "Tap a stop to lock its place in line or change its location.")
+                Text(trip.status ?? trip.progress ?? orderHint)
                     .font(.subheadline)
                     .foregroundStyle(Theme.quiet)
                     .multilineTextAlignment(.center)
@@ -232,6 +239,13 @@ struct HomeView: View {
             .padding(16)
             .background(Theme.ground)
         }
+    }
+
+    private var orderHint: String {
+        if trip.stops.count < 2 { return "Tap a stop to set a time or change its location." }
+        return trip.ownOrder
+            ? "You'll visit your stops in this order. Drag the lines beside a stop to move it."
+            : "TidyRoute finds the fastest order. To set it yourself, drag the lines beside a stop."
     }
 
     private var whenPanel: some View {
@@ -275,18 +289,21 @@ struct HomeView: View {
             RailRow(mark: .start, above: false, title: trip.start?.name ?? "Where are you starting?",
                     details: [trip.start == nil ? "Tap to choose" : "Start"], divider: true,
                     action: { choosing = .start }, hint: "Choose where the trip starts") { Chevron() }
-            ForEach(trip.stops) { place in
-                let last = trip.isFinal(place)
-                RailRow(mark: last ? .end : .stop, below: !last, title: trip.title(place), details: details(place, last),
-                        divider: !last, action: { editing = EditedStop(id: place.id) }, hint: "Time here, order and location") {
-                    if last { Chevron() } else { StopMinutesButton(name: place.name, minutes: trip.minutesBinding(place)) }
-                }
-                .contextMenu {
-                    Button("Remove stop", systemImage: "trash", role: .destructive) { trip.remove(place) }
+            ReorderStack(items: trip.stops, id: \.id, name: { trip.title($0) }, dragging: $dragging,
+                         moved: { trip.setOrder($0) }) { place, index, handle in
+                // While dragging, whichever stop is at the bottom shows as the last one.
+                let last = trip.endsAtPinnedStop && index == trip.stops.count - 1
+                RailRow(mark: last ? .end : (trip.ownOrder ? .number(index + 1) : .stop), below: !last, title: trip.title(place),
+                        details: details(place, last), divider: !last, action: { editing = EditedStop(id: place.id) },
+                        hint: "Time here, order and location") {
+                    HStack(spacing: 2) {
+                        if !last { StopMinutesButton(name: place.name, minutes: trip.minutesBinding(place)) }
+                        if trip.stops.count > 1 { handle } else if last { Chevron() }
+                    }
                 }
             }
             if !trip.endsAtPinnedStop {
-                RailRow(mark: .end, below: false, title: endTitle, details: [trip.endChosen ? "End" : "Tap to choose"],
+                RailRow(mark: .end, below: false, title: endTitle, details: [trip.endChosen ? (trip.endKind == .open ? "End. Tap to choose your final stop" : "End") : "Tap to choose"],
                         action: { choosing = .end }, hint: "Choose where the trip ends") { Chevron() }
             }
         }
@@ -297,7 +314,7 @@ struct HomeView: View {
     private var endTitle: String {
         guard trip.endChosen else { return "Where does the trip end?" }
         switch trip.endKind {
-        case .open: return "At the last stop"
+        case .open: return "Wherever is fastest"
         case .start: return "Back to " + (trip.start?.name ?? "start")
         default: return trip.endValue
         }
@@ -343,11 +360,25 @@ struct HomeView: View {
                     Text("Cancel")
                 } else {
                     if trip.nextStep == nil { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").accessibilityHidden(true) }
-                    Text(trip.plan != nil ? "See your route" : (trip.nextStep?.action ?? "Find the best route"))
+                    Text(trip.plan != nil ? "See your route" : (trip.nextStep?.action ?? (trip.ownOrder ? "See times for my order" : "Find the best route")))
                 }
             }
         }
         .buttonStyle(MainButtonStyle())
+    }
+
+    /// Opens the start or end choice once the current sheet has closed.
+    private func choose(_ endpoint: Endpoint) {
+        Task { try? await Task.sleep(for: .seconds(0.6)); choosing = endpoint }
+    }
+
+    /// Spoken stops go straight to the route, or to the one question still open.
+    private func afterVoice() {
+        switch trip.nextStep {
+        case .start: choose(.start)
+        case .end: choose(.end)
+        default: if trip.canPlan { plan() }
+        }
     }
 
     private func plan() {
@@ -397,6 +428,7 @@ struct HomeView: View {
         case "search": adding = .manual
         case "voice": planningByVoice = true
         case "when": timing = true
+        case "end": choosing = .end
         case "route", "routeend", "locations": if trip.plan == nil { plan() }
         default: break
         }

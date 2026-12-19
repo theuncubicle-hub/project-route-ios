@@ -124,13 +124,19 @@ struct StopSheet: View {
         return VStack(spacing: 8) {
             heading("When in the trip")
             VStack(spacing: 0) {
-                option("Wherever is fastest", on: trip.isFree(place)) { trip.letAppDecide(place) }
-                if trip.stops.count > 1 {
+                if trip.ownOrder {
+                    // The list is the order, so only moving to either end makes sense here.
+                    option("First", on: trip.stops.first?.id == place.id) { trip.setOrder([place.id] + others.map(\.id)) }
+                    option(lastTitle, on: trip.stops.last?.id == place.id) { trip.setOrder(others.map(\.id) + [place.id]) }
+                } else {
+                    option("Wherever is fastest", on: trip.isFree(place)) { trip.letAppDecide(place) }
+                }
+                if trip.stops.count > 1 && !trip.ownOrder {
                     if trip.mustFollow(place).isEmpty {
                         option("First", on: trip.isFirst(place)) { trip.goFirst(place) }
                     }
                     if trip.mustPrecede(place).isEmpty {
-                        option("Last", detail: "Good for cold or frozen items", on: trip.isLast(place)) { trip.goLast(place) }
+                        option(lastTitle, detail: trip.end == nil ? "The trip ends here" : "Good for cold or frozen items", on: trip.isLast(place)) { trip.goLast(place) }
                     }
                     ForEach(trip.rules.filter { $0.first == place.id || $0.then == place.id }, id: \.self) { rule in ruleRow(rule) }
                     menu("Before another stop", others, conflict: { trip.wouldConflict(first: place, then: $0) }) {
@@ -145,6 +151,9 @@ struct StopSheet: View {
             .card()
         }
     }
+
+    /// With a separate end, the last stop is the one right before it.
+    private var lastTitle: String { trip.end == nil ? "Final stop" : "Last stop before the end" }
 
     private func setTimeOnly(_ place: Place) -> some View {
         VStack(spacing: 0) { setTime(place) }.card()
@@ -277,7 +286,11 @@ private struct ArrivalSheet: View {
     @Environment(TripStore.self) private var trip
     @Environment(\.dismiss) private var dismiss
     let place: Place
+    /// Only when the trip doesn't already end somewhere else.
+    private var canBeFinal: Bool { trip.end == nil }
     @State private var window = ArrivalWindow()
+    /// Make this the last place of the trip, so the route works back from this time to when to leave.
+    @State private var isFinal = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -285,20 +298,26 @@ private struct ArrivalSheet: View {
             ScrollView {
                 VStack(spacing: 14) {
                     VStack(spacing: 0) {
-                        DatePicker("Not before", selection: Binding(
-                            get: { window.earliest },
-                            set: { window = ArrivalWindow(earliest: $0, latest: max(window.latest, $0)) }
-                        ))
-                        .padding(14)
-                        Theme.line.frame(height: 1)
+                        if !isFinal {
+                            DatePicker("Not before", selection: Binding(
+                                get: { window.earliest },
+                                set: { window = ArrivalWindow(earliest: $0, latest: max(window.latest, $0)) }
+                            ))
+                            .padding(14)
+                            Theme.line.frame(height: 1)
+                        }
                         DatePicker("Arrive by", selection: Binding(
                             get: { window.latest },
                             set: { window = ArrivalWindow(earliest: window.earliest, latest: max(window.earliest, $0)) }
-                        ), in: window.earliest...)
+                        ), in: (isFinal ? Date.distantPast : window.earliest)...)
                         .padding(14)
+                        if canBeFinal {
+                            Theme.line.frame(height: 1)
+                            Toggle("This is my final stop", isOn: $isFinal).tint(Theme.accent).padding(14)
+                        }
                     }
                     .card()
-                    Text("For appointments or store hours you know. Traffic can change.")
+                    Text(isFinal ? "The route will tell you when to leave to be here on time." : "For appointments or store hours you know. Traffic can change.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.quiet)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -316,7 +335,12 @@ private struct ArrivalSheet: View {
                 .padding(.horizontal, 16)
             }
             Button("Save time") {
-                trip.setWindow(window, for: place)
+                if isFinal && canBeFinal {
+                    trip.setWindow(nil, for: place)
+                    trip.setTiming(.arriveBy(window.latest), finalStop: place.id)
+                } else {
+                    trip.setWindow(window, for: place)
+                }
                 dismiss()
             }
             .buttonStyle(MainButtonStyle())
@@ -324,6 +348,7 @@ private struct ArrivalSheet: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .onAppear {
+            isFinal = trip.isFinal(place) && trip.windows[place.id] == nil
             if let saved = trip.windows[place.id] {
                 window = saved
             } else if let day = trip.timing.date {

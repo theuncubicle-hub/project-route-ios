@@ -35,8 +35,23 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turn what you say into stops on this iPhone, for you to review before anything is added.
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Read locations from events today when you request them.
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: Read locations from incomplete reminders when you request them.
+  ProjectRouteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    dependencies:
+      - target: ProjectRoute
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.theuncubicle.projectroute.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
 schemes:
   ProjectRoute:
     build:
       targets:
         ProjectRoute: all
+        ProjectRouteUITests: [test]
+    test:
+      targets: [ProjectRouteUITests]

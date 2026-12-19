@@ -107,6 +107,8 @@ final class TripStore {
     private(set) var objective: Plan.Objective
     private(set) var lockFirst = false
     private(set) var lockLast = false
+    /// The stops stay in the order the user put them in, instead of the fastest order.
+    private(set) var ownOrder = false
     private(set) var rules: [OrderRule] = []
     private(set) var flexible: [UUID: FlexibleStop] = [:]
     private(set) var timing = TripTiming.now
@@ -170,7 +172,7 @@ final class TripStore {
     var endLabel: String {
         guard let endKind else { return "End not set" }
         switch endKind {
-        case .open: return "Ends at last stop"
+        case .open: return endsAtPinnedStop ? "Ends at " + (stops.last?.name ?? "last stop") : "Ends wherever is fastest"
         case .start: return "Ends back at start"
         case .home: return "Ends at Home"
         case .work: return "Ends at Work"
@@ -190,7 +192,7 @@ final class TripStore {
     var endValue: String {
         guard let endKind else { return "Not set" }
         switch endKind {
-        case .open: return "At last stop"
+        case .open: return endsAtPinnedStop ? (stops.last?.name ?? "Last stop") : "Wherever is fastest"
         case .start: return "Back to start"
         case .home: return "Home"
         case .work: return "Work"
@@ -225,6 +227,8 @@ final class TripStore {
     }
 
     func removeStops(at offsets: IndexSet) {
+        // Without its final stop the trip has no end, so ask again instead of picking one.
+        if !ownOrder && endsAtPinnedStop && offsets.contains(stops.count - 1) { endKind = nil }
         if offsets.contains(0) { lockFirst = false }
         if offsets.contains(stops.count - 1) { lockLast = false }
         for index in offsets {
@@ -259,8 +263,48 @@ final class TripStore {
 
     /// Pin a stop to the end of the trip (also used for refrigerated or frozen items).
     func goLast(_ place: Place) {
+        if endKind == nil || endKind == .open { endAt(place); return }
         pinLast(place)
         edited(replan: true)
+    }
+
+    /// Finish the trip at one of its stops.
+    func endAt(_ place: Place) {
+        endKind = .open
+        end = nil
+        pinLast(place)
+        edited(replan: true)
+    }
+
+    // MARK: The user's own order
+
+    /// Put the stops in exactly this order and keep them there.
+    func setOrder(_ ids: [UUID]) {
+        let sorted = ids.compactMap { stop($0) }
+        guard sorted.count == stops.count, Set(ids).count == ids.count else { return }
+        stops = sorted
+        ownOrder = true
+        retimed()
+    }
+
+    /// Keep the order shown, or go back to the fastest one. The final stop stays final either way.
+    func keepOrder(_ keep: Bool) {
+        guard keep != ownOrder else { return }
+        ownOrder = keep
+        retimed()
+    }
+
+    /// Pins and rules only describe the fastest order. In the user's order the last stop is simply the last one,
+    /// and rules the order breaks are dropped.
+    private func settleOwnOrder() {
+        guard ownOrder else { return }
+        lockFirst = false
+        lockLast = endKind == .open
+        rules.removeAll { rule in
+            guard let a = stops.firstIndex(where: { $0.id == rule.first }),
+                  let b = stops.firstIndex(where: { $0.id == rule.then }) else { return true }
+            return rule.backToBack ? b != a + 1 : b < a
+        }
     }
 
     private func pinLast(_ place: Place) {
@@ -513,6 +557,7 @@ final class TripStore {
     private func retimed() {
         if plan != nil && canPlan {
             isSaved = false
+            settleOwnOrder()
             calculate(keepVisible: true)
         } else {
             edited(replan: true)
@@ -526,6 +571,8 @@ final class TripStore {
     }
 
     func setEnd(_ kind: TripEnd, place: Place? = nil) {
+        // A stop pinned as the final one isn't special once the trip ends elsewhere, or anywhere.
+        if endKind == .open || kind == .open { lockLast = false }
         endKind = kind
         switch kind {
         case .open: end = nil
@@ -560,6 +607,7 @@ final class TripStore {
         endKind = nil
         lockFirst = false
         lockLast = false
+        ownOrder = false
         hasPlanned = false
         timing = .now
         stopMinutes = [:]
@@ -592,6 +640,7 @@ final class TripStore {
         }
         lockFirst = saved.lockFirst ?? false
         lockLast = saved.lockLast ?? false
+        ownOrder = saved.ownOrder ?? false
         if let value = saved.objective.flatMap(Plan.Objective.init(rawValue:)) { objective = value }
 
         timing = TripTiming(kind: saved.timing, date: saved.timingDate)
@@ -659,6 +708,7 @@ final class TripStore {
             flexible: stops.map { flexible[$0.id]?.saved },
             lockFirst: lockFirst,
             lockLast: lockLast,
+            ownOrder: ownOrder ? true : nil,
             objective: objective.rawValue,
             leaves: plan == nil ? nil : departure,
             arrives: timeline.last?.arrival,
@@ -673,6 +723,7 @@ final class TripStore {
     private func edited(replan: Bool, always: Bool = false) {
         invalidate()
         isSaved = false
+        settleOwnOrder()
         guard replan, hasPlanned, canPlan else { return }
         if always { calculate(); return }
         switch UserDefaults.standard.string(forKey: AppSettings.modeKey) ?? AppSettings.ReplanMode.ask.rawValue {
@@ -716,13 +767,15 @@ final class TripStore {
             return
         }
         let fixed = end != nil
-        let goal = objective, keepFirst = lockFirst, keepLast = lockLast
+        let goal = objective, keepFirst = lockFirst && !ownOrder, keepLast = lockLast && !ownOrder
         let schedule = windows
 
         // Rules use stop numbers 1...n.
         var before: [Int: Set<Int>] = [:]
         var directly: [Int: Int] = [:]
-        for rule in rules {
+        // The user's own order is every stop straight after the one above it.
+        if ownOrder { for stop in stops.indices.dropFirst() { directly[stop + 1] = stop } }
+        for rule in rules where !ownOrder {
             guard let a = stops.firstIndex(where: { $0.id == rule.first }),
                   let b = stops.firstIndex(where: { $0.id == rule.then }) else { continue }
             if rule.backToBack, directly[b + 1] == nil, !directly.values.contains(a + 1) {
@@ -844,7 +897,9 @@ final class TripStore {
                 // A route kept on screen while re-planning no longer matches the trip.
                 dropPlan()
                 if error is OptimizationError {
-                    status = "No route fits. A stop may be unreachable by car, or an arrival time, pinned stop or before/after rule can't be met. Check those, then try again."
+                    status = ownOrder && !windows.isEmpty
+                        ? "Your order can't make every set time. Move a stop, change a time, or switch to Best order."
+                        : "No route fits. A stop may be unreachable by car, or an arrival time, pinned stop or before/after rule can't be met. Check those, then try again."
                 } else if (error as? MKError)?.code == .loadingThrottled {
                     status = "Apple Maps is limiting requests right now. Wait a minute, then try again."
                 } else {

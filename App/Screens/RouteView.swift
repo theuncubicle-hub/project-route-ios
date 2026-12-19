@@ -9,6 +9,7 @@ struct RouteView: View {
     @AppStorage(AppSettings.priceKey) private var price = 0.0
     @State private var timing = false
     @State private var saving = false
+    @State private var dragging = false
     @State private var demoLocations: Place?
     @Environment(\.openURL) private var openURL
 
@@ -47,7 +48,7 @@ struct RouteView: View {
                 RouteMap().frame(height: 190)
                 VStack(spacing: 12) {
                     notes(plan)
-                    if trip.windows.isEmpty {
+                    if trip.ownOrder { ownOrder } else if trip.windows.isEmpty {
                         ChoiceBar(options: [(Plan.Objective.time, "Time"), (.distance, "Distance"), (.fuel, "Fuel")],
                                   selection: Binding(get: { trip.objective }, set: { trip.switchObjective($0) }))
                             .disabled(trip.isCalculating)
@@ -60,7 +61,7 @@ struct RouteView: View {
                         .allowsHitTesting(!trip.isRefreshing)
                         .overlay(alignment: .top) { if trip.isRefreshing { refreshing } }
                         .animation(.easeInOut(duration: 0.2), value: trip.isRefreshing)
-                    Text("Tap a stop for directions to just that stop. Times are estimates from Apple Maps, and traffic can change. Check again before you leave.")
+                    Text("Drag the lines beside a stop to change the order. Tap a stop for directions to just that stop. Times are estimates from Apple Maps, and traffic can change. Check again before you leave.")
                         .font(.footnote)
                         .foregroundStyle(Theme.quiet)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -72,6 +73,7 @@ struct RouteView: View {
             }
         }
         .page()
+        .scrollDisabled(dragging)
         #if DEBUG
         .defaultScrollAnchor(DemoTrip.screen == "routeend" ? .bottom : .top)
         #endif
@@ -210,19 +212,49 @@ struct RouteView: View {
                 RailRow(mark: .start, above: false, title: start.name, details: ["Start"],
                         action: { start.openInMaps() }, hint: "Opens directions in Apple Maps") { clock(trip.departure) }
             }
-            ForEach(trip.timeline) { row in
-                let last = row.id == trip.timeline.last?.id
-                drive(row)
-                RailRow(mark: last ? .end : .number(row.number ?? 0), below: !last, title: row.place.name, details: details(row, last),
-                        action: { row.place.openInMaps() }, hint: "Opens directions in Apple Maps") {
-                    if last {
-                        clock(row.arrival)
-                    } else if let place = trip.stop(row.place.id) {
-                        StopMinutesButton(name: place.name, minutes: trip.minutesBinding(place), prefix: "Stay ")
-                    }
+            let moving = trip.timeline.filter { $0.number != nil }
+            ReorderStack(items: moving, id: \.place.id, name: { $0.place.name }, dragging: $dragging,
+                         moved: { trip.setOrder($0) }) { row, index, handle in
+                VStack(spacing: 0) {
+                    // Drive times belong to the old order until the new one is worked out.
+                    drive(row, hidden: dragging || trip.isRefreshing)
+                    stopRow(row, number: index + 1, last: trip.end == nil && index == moving.count - 1,
+                            handle: moving.count > 1 ? handle : nil)
                 }
             }
+            if let end = trip.timeline.last, end.number == nil {
+                drive(end, hidden: dragging || trip.isRefreshing)
+                RailRow(mark: .end, below: false, title: end.place.name, details: ["End"],
+                        action: { end.place.openInMaps() }, hint: "Opens directions in Apple Maps") { clock(end.arrival) }
+            }
         }
+        .padding(.vertical, 4)
+        .card()
+    }
+
+    private func stopRow(_ row: TimelineStop, number: Int, last: Bool, handle: DragHandle?) -> some View {
+        RailRow(mark: last ? .end : .number(number), below: !last, title: row.place.name, details: details(row, last),
+                action: { row.place.openInMaps() }, hint: "Opens directions in Apple Maps") {
+            HStack(spacing: 2) {
+                if last {
+                    clock(row.arrival).opacity(dragging ? 0 : 1)
+                } else if let place = trip.stop(row.place.id) {
+                    StopMinutesButton(name: place.name, minutes: trip.minutesBinding(place))
+                }
+                if let handle { handle }
+            }
+        }
+    }
+
+    private var ownOrder: some View {
+        HStack(spacing: 12) {
+            Text("This is your order.").foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Use best order") { trip.keepOrder(false) }
+                .font(.body.weight(.semibold))
+                .frame(minHeight: 44)
+                .disabled(trip.isCalculating)
+        }
+        .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .card()
     }
@@ -236,19 +268,21 @@ struct RouteView: View {
     }
 
     private func details(_ row: TimelineStop, _ last: Bool) -> [String] {
-        if last { return [row.number == nil ? "End" : "Final stop"] }
+        if last { return ["Final stop"] }
+        if dragging { return [" "] }
         let text = (row.minutes ?? 0) > 0
             ? (row.arrival..<row.leaves).formatted(date: .omitted, time: .shortened)
             : "Arrive " + Format.time(row.arrival)
         return [text] + (trip.flexible[row.place.id]?.locked == false ? ["Fastest location for this trip"] : [])
     }
 
-    private func drive(_ row: TimelineStop) -> some View {
+    private func drive(_ row: TimelineStop, hidden: Bool) -> some View {
         HStack(spacing: 12) {
             RouteRail(mark: .none)
             Text("Drive \(Format.duration(row.leg.seconds)), \(Format.miles(row.leg.miles))")
                 .font(.subheadline)
                 .foregroundStyle(Theme.quiet)
+                .opacity(hidden ? 0 : 1)
                 .padding(.vertical, 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
