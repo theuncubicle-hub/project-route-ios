@@ -127,11 +127,12 @@ struct MainButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(LinearGradient(colors: ivory ? [Theme.ivoryTop, Theme.ivory] : [Theme.deepTop, Theme.deep],
-                                       startPoint: .top, endPoint: .bottom), in: shape)
+            .background(shape
+                .fill(LinearGradient(colors: ivory ? [Theme.ivoryTop, Theme.ivory] : [Theme.deepTop, Theme.deep],
+                                     startPoint: .top, endPoint: .bottom))
+                .shadow(color: .black.opacity(ivory ? 0.35 : 0.22), radius: 9, y: 6))
             .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(ivory ? 0.7 : 0.22), .clear],
                                                        startPoint: .top, endPoint: .center), lineWidth: 1))
-            .shadow(color: .black.opacity(ivory ? 0.35 : 0.22), radius: 9, y: 6)
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
             .contentShape(shape)
     }

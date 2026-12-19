@@ -103,20 +103,19 @@ struct HomeView: View {
                     Text("Say every stop and when you need to arrive. TidyRoute works out the order and when to leave.")
                         .foregroundStyle(Theme.softOnDeep)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.trailing, 40)
                     Button { planningByVoice = true } label: {
                         Label("Say your trip", systemImage: "mic")
                             .font(Theme.display(21, relativeTo: .title3))
                             .frame(minHeight: 46)
                     }
                     .buttonStyle(MainButtonStyle(onDeep: true))
-                    .padding(.top, 10)
+                    .padding(.top, 6)
                     .accessibilityHint("Say every stop in your own words. You check it before anything is added.")
                 }
-                .padding(.top, 18)
-                .padding(.bottom, 30)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 VStack(spacing: 0) {
                     entry("Type a stop", "magnifyingglass") { adding = .manual }
                     Theme.line.frame(height: 1)
@@ -131,7 +130,8 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 18)
+            .padding(.vertical, 16)
+            .background(Theme.ground)
         }
     }
 
@@ -146,8 +146,8 @@ struct HomeView: View {
                 Chevron()
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(minHeight: 54)
+            .padding(.vertical, 10)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -229,6 +229,7 @@ struct HomeView: View {
                     .padding(.horizontal, 8)
             }
             .padding(16)
+            .background(Theme.ground)
         }
     }
 

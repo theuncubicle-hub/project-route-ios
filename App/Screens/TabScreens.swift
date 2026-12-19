@@ -55,6 +55,8 @@ struct TripsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 18)
+                .frame(maxWidth: .infinity)
+                .background(Theme.ground)
             }
         }
         .page()
@@ -226,6 +228,8 @@ struct RoutinesView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 18)
+                .frame(maxWidth: .infinity)
+                .background(Theme.ground)
             }
         }
         .page()
@@ -283,6 +287,35 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            DeepHeader {
+                Text("Settings")
+                    .font(Theme.display(32, relativeTo: .largeTitle))
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
+            }
+            form
+        }
+        .background(Theme.ground.ignoresSafeArea())
+        .navigationTitle("TidyRoute")
+        .navigationBarTitleDisplayMode(.inline)
+        .deepBar()
+        .sheet(item: $setting) { spot in
+            PlaceSearch(title: spot.rawValue) { place in
+                let data = PlaceBook.encode(place.saved)
+                if spot == .home { homeData = data } else { workData = data }
+            }
+        }
+        .confirmationDialog("Delete all app data?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { AppSettings.deleteAll() }
+        } message: {
+            Text("Saved trips, Home and Work, recent places, routines, your favorite store and fuel settings are removed from this iPhone. This can't be undone.")
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 savedPlaceRow("Home", data: $homeData) { setting = .home }
@@ -348,21 +381,8 @@ struct SettingsView: View {
             .listRowBackground(Theme.surface)
         }
         .foregroundStyle(Theme.ink)
-        .themedList()
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
-        .deepBar()
-        .sheet(item: $setting) { spot in
-            PlaceSearch(title: spot.rawValue) { place in
-                let data = PlaceBook.encode(place.saved)
-                if spot == .home { homeData = data } else { workData = data }
-            }
-        }
-        .confirmationDialog("Delete all app data?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { AppSettings.deleteAll() }
-        } message: {
-            Text("Saved trips, Home and Work, recent places, routines, your favorite store and fuel settings are removed from this iPhone. This can't be undone.")
-        }
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, 14, for: .scrollContent)
     }
 
     private func heading(_ text: String) -> some View {

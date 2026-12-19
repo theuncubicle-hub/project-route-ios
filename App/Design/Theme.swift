@@ -16,7 +16,8 @@ enum Theme {
     static let brass = Color(hex: 0xD8B77C)
     static let brassEdge = Color(hex: 0xC9AC74)
 
-    static let accent = Color.accentColor
+    /// The route and links on light pages.
+    static let accent = Color(light: 0x1D5F62, dark: 0xB5DDD4)
     static let ground = Color(light: 0xF4F5F7, dark: 0x070D18)
     static let surface = Color(light: 0xFFFFFF, dark: 0x141D2D)
     static let well = Color(light: 0xEBECEF, dark: 0x0F1726)

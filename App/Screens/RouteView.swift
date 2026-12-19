@@ -68,6 +68,7 @@ struct RouteView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .background(Theme.ground)
             }
         }
         .page()
@@ -236,8 +237,9 @@ struct RouteView: View {
 
     private func details(_ row: TimelineStop, _ last: Bool) -> [String] {
         if last { return [row.number == nil ? "End" : "Final stop"] }
-        var text = "Arrive " + Format.time(row.arrival)
-        if (row.minutes ?? 0) > 0 { text += ", leave " + Format.time(row.leaves) }
+        let text = (row.minutes ?? 0) > 0
+            ? (row.arrival..<row.leaves).formatted(date: .omitted, time: .shortened)
+            : "Arrive " + Format.time(row.arrival)
         return [text] + (trip.flexible[row.place.id]?.locked == false ? ["Fastest location for this trip"] : [])
     }
 

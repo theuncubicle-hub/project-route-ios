@@ -245,14 +245,22 @@ struct VoiceTripSheet: View {
                 Theme.line.frame(height: 1)
                 HStack {
                     if arriving {
-                        Text("At").foregroundStyle(Theme.ink)
-                        Picker("Final stop", selection: $finalStop) {
-                            ForEach(heard.filter { $0.place != nil }) { Text(title($0)).tag(Optional($0.id)) }
+                        Menu {
+                            Picker("Final stop", selection: $finalStop) {
+                                ForEach(heard.filter { $0.place != nil }) { Text(title($0)).tag(Optional($0.id)) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("At " + (heard.first { $0.id == finalStop }.map { title($0) } ?? "your last stop")).lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                            }
+                            .font(.body.weight(.semibold))
+                            .frame(minHeight: 44)
                         }
-                        .labelsHidden()
+                        .accessibilityHint("Changes which stop is last")
                     }
-                    Spacer()
-                    Button("No set time") { self.timing = nil }.font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 12)
+                    Button("No set time") { self.timing = nil }.font(.subheadline.weight(.semibold)).fixedSize()
                 }
                 .padding(.horizontal, 16)
                 .frame(minHeight: 48)
