@@ -30,7 +30,7 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 ## Shared work log (ChatGPT and Claude alternate on this repo)
 
 ### 2026-12-19 (early morning) — Claude: premium redesign ("Midnight")
-**On branch `premium-redesign` (includes `plan-ahead`). Not merged and not on TestFlight; waiting for the owner's go-ahead. Owner wants stop times and the redesign released together.**
+**Merged to main on 2026-12-19 with the owner's approval, together with `plan-ahead`. TestFlight upload follows from main.**
 Owner approved: Midnight palette with a darker navy and ivory buttons, four tabs (Plan, Trips, Routines, Settings), the ad in its own space on Plan. Mockups: "TidyRoute redesign proposal" in the owner's Claude artifacts.
 - `App/Design/Theme.swift` holds every color (light and dark) and the display face. Each color has one job: sea glass/teal = route and links, brass = time at a stop, navy or ivory = main button. Don't use stock blue or `Color.accentColor`.
 - `App/Design/Components.swift`: `card()`, `DeepHeader`, `deepBar()`, `page()`, `MainButtonStyle`, `QuietButtonStyle`, `ChoiceBar`, `StopMinutesButton`, `RouteRail`/`RailRow`, `TripDial`, `MiniRoute`, `SheetHeader`.
@@ -41,7 +41,7 @@ Owner approved: Midnight palette with a darker navy and ivory buttons, four tabs
 - Next: owner go-ahead, merge to main, TestFlight, Owner Testing and Family.
 
 ### 2026-12-19 — Claude: plan ahead (stop times, arrive by, full saved trips)
-**On branch `plan-ahead`. Not merged to main and not on TestFlight yet; waiting for the owner's go-ahead.**
+**Merged to main on 2026-12-19 with the premium redesign.**
 - RouteCore: `Schedule` (latest departure, arrivals); `dwell` (seconds per stop) and `deadline` in `Plan`/`FlexibleTrip`. With arrival windows the exact solver runs in reverse (checked against brute force). `estimate.seconds` now includes time at stops when planning for time. `SpokenTiming`/`SpokenClock` read "by 12:45 tomorrow", "leave at 9:30", "for 10 minutes", "a couple minutes at each stop".
 - App: `TripTiming` + `TimingSheet` (When on Home and Your Trip, Change on the route); Arrive By pins the chosen final stop last. Usual stop time in Settings (default 5 min), per stop with a minutes button on every stop row (Your Trip, voice review, route), including a typed amount. Directions requests pass `departureDate` for planned trips.
 - `SavedTrip` keeps name, times, minutes, windows, locations, pins and objective (optional fields, old saves load). Opening one re-plans it; a passed time moves to the next day it is still ahead.
