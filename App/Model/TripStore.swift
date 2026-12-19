@@ -488,7 +488,7 @@ final class TripStore {
             isSaved = false
             calculate(keepVisible: true)
         } else {
-            edited(replan: false)
+            edited(replan: true)
         }
     }
 

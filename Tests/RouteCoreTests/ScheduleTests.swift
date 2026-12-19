@@ -13,7 +13,7 @@ final class ScheduleTests: XCTestCase {
         // 35 min of driving + 4 min at the pickups; time at the theater itself doesn't count.
         XCTAssertEqual(leave, minutes(12 * 60 + 6))
         let arrivals = Schedule.arrivals(departure: leave, legs: legs, stays: stays, windows: [nil, nil, nil])
-        XCTAssertEqual(arrivals, [12 * 60 + 18, 12 * 60 + 28, 12 * 60 + 45].map(minutes))
+        XCTAssertEqual(arrivals, [738.0, 748, 765].map(minutes))
     }
 
     func testWindowMovesDepartureEarlierAndWaits() throws {
