@@ -32,5 +32,8 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
+        #if DEBUG
+        .onAppear { if DemoTrip.seedTrips() { tab = .trips } }
+        #endif
     }
 }

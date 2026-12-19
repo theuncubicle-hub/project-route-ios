@@ -6,6 +6,7 @@ struct TripEditor: View {
     @Environment(TripStore.self) private var trip
     @State private var choosing: Endpoint?
     @State private var addingStop = false
+    @State private var timing = false
 
     var body: some View {
         List {
@@ -29,13 +30,17 @@ struct TripEditor: View {
                 Text("Stops")
             } footer: {
                 Text(trip.stops.count > 1
-                     ? "Tap a stop to set what must come first, like picking up before dropping off. We reorder everything else to save you time."
-                     : "Add the places you need to go, in any order.")
+                     ? "Tap a stop to set how long you'll be there or what must come first. We reorder everything else to save you time."
+                     : "Add the places you need to go, in any order. Tap a stop to set how long you'll be there.")
             }
 
             Section {
                 EndpointRow(title: "End", value: trip.endValue, systemImage: "flag.checkered",
                             isSet: trip.endChosen) { choosing = .end }
+                EndpointRow(title: "When", value: trip.timing.label, systemImage: "clock",
+                            isSet: true, hint: "Leave now, leave at a time, or arrive by a time") { timing = true }
+            } footer: {
+                Text("Set an arrival time and TidyRoute tells you when to leave.")
             }
 
             Section {
@@ -51,6 +56,7 @@ struct TripEditor: View {
 
             if !trip.stops.isEmpty {
                 Section {
+                    SaveTripButton()
                     Button("Clear Trip", role: .destructive) { trip.clear() }
                 }
             }
@@ -60,6 +66,7 @@ struct TripEditor: View {
             if trip.stops.count > 1 { EditButton() }
         }
         .endpointPicker($choosing)
+        .sheet(isPresented: $timing) { TimingSheet() }
         .sheet(isPresented: $addingStop) {
             PlaceSearch(title: "Add Stop", near: trip.start?.coordinate,
                         selectFlexible: { trip.addStop($0, flexible: $1) }) { trip.addStop($0) }
@@ -73,6 +80,7 @@ struct EndpointRow: View {
     let value: String
     let systemImage: String
     let isSet: Bool
+    var hint = "Choose current location, home, work or search"
     let action: () -> Void
 
     var body: some View {
@@ -96,6 +104,6 @@ struct EndpointRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title): \(value)")
-        .accessibilityHint("Choose current location, home, work or search")
+        .accessibilityHint(hint)
     }
 }

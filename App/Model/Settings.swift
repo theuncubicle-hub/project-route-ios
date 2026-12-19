@@ -9,6 +9,7 @@ enum AppSettings {
     static let learnKey = "learn"
     static let recentKey = "recentQueries"
     static let storeKey = "preferredStore"
+    static let stopMinutesKey = "stopMinutes"
     static let tripsKey = "savedTrips"
     static let homeKey = "homePlace"
     static let workKey = "workPlace"
@@ -32,7 +33,7 @@ enum AppSettings {
 
     /// Deletes routines, saved places, recent places, the preferred store, saved trips and fuel settings.
     static func deleteAll() {
-        for key in [objectiveKey, modeKey, mpgKey, priceKey, learnKey, recentKey, storeKey, tripsKey, homeKey, workKey, recentPlacesKey] {
+        for key in [objectiveKey, modeKey, mpgKey, priceKey, learnKey, recentKey, storeKey, tripsKey, homeKey, workKey, recentPlacesKey, stopMinutesKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }

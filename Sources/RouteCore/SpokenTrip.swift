@@ -20,6 +20,13 @@ public struct SpokenTrip: Equatable {
 
     public var stops: [String]
     public var rules: [Rule]
+    /// Minutes at a stop, by index, when a length was said.
+    public var minutes: [Int: Int] = [:]
+    /// "Be there by 12:45", and which stop it was said about (nil when no stop was named with it).
+    public var arrive: SpokenClock?
+    public var arriveStop: Int?
+    /// "Leave at 11:30".
+    public var leave: SpokenClock?
 
     public init(stops: [String], rules: [Rule]) {
         self.stops = stops
@@ -29,7 +36,8 @@ public struct SpokenTrip: Equatable {
     private enum Link { case none, then, before, after }
 
     public static func parse(_ speech: String) -> SpokenTrip {
-        var text = " " + speech.replacingOccurrences(of: "\n", with: " ") + " "
+        let timing = SpokenTiming.extract(speech.replacingOccurrences(of: "\n", with: " "))
+        var text = " " + timing.text.split(separator: " ").joined(separator: " ") + " "
         // Sequence words become a marker; plain list separators become a comma.
         let sequence = [" and then ", " after that ", " afterwards ", ", then ", " then ", " next "]
         for word in sequence {
@@ -48,12 +56,30 @@ public struct SpokenTrip: Equatable {
         var lastPlace: Int?
         var pickupAt: Int?
         var token = ""
+        var minutes: [Int: Int] = [:]
+        var arriveStop: Int?
 
         /// Ends the current clause. `next` is how the following clause connects to this one.
         func flush(_ next: Link) {
-            let clause = token.trimmingCharacters(in: .whitespaces)
+            var clause = token
             token = ""
-            defer { if next != .none { pendingLink = next } }
+            // Time markers belong to the place in this clause, or the one before it.
+            let timed = clause.contains(SpokenTiming.arriveMarker)
+            clause = clause.replacingOccurrences(of: SpokenTiming.arriveMarker, with: " ")
+            var stay: Int?
+            let pieces = clause.components(separatedBy: SpokenTiming.stayMarker)
+            if pieces.count >= 3 {
+                stay = Int(pieces[1])
+                clause = pieces[0] + " " + pieces[2...].joined(separator: " ")
+            }
+            clause = clause.split(separator: " ").joined(separator: " ")
+            defer {
+                if next != .none { pendingLink = next }
+                if let lastPlace {
+                    if timed { arriveStop = lastPlace }
+                    if let stay { minutes[lastPlace] = stay }
+                }
+            }
             guard !clause.isEmpty else { return }
             let lower = clause.lowercased()
             let isPickup = ["pick up", "pickup", "grab", "get "].contains { lower.contains($0) }
@@ -109,7 +135,15 @@ public struct SpokenTrip: Equatable {
             let key = [rule.first, rule.then]
             if merged[key] == nil || rule.backToBack { merged[key] = rule }
         }
-        return SpokenTrip(stops: stops, rules: merged.values.sorted { ($0.first, $0.then) < ($1.first, $1.then) })
+        var trip = SpokenTrip(stops: stops, rules: merged.values.sorted { ($0.first, $0.then) < ($1.first, $1.then) })
+        if let every = timing.everyStop {
+            for index in stops.indices where minutes[index] == nil { minutes[index] = every }
+        }
+        trip.minutes = minutes
+        trip.arrive = timing.arrive
+        trip.arriveStop = arriveStop
+        trip.leave = timing.leave
+        return trip
     }
 
     /// Spoken words for a kind of place, and what to search for. Any matching business can be used.
@@ -132,6 +166,11 @@ public struct SpokenTrip: Equatable {
     /// The place in a clause like "go to Dunkin Donuts pick up a coffee" or "drop it off to someone at Rocky Mountain Classical".
     static func placeName(in clause: String) -> String? {
         var words = " " + clause + " "
+        // "I need to pick up Sam at 12 Main St": the lead-in isn't a place, so drop it before cutting errands.
+        if let lead = words.range(of: #"^\s*(?:(?:i|we)(?:'ll|'d| will| would)?\s+)?(?:(?:still|also|first|just|then)\s+)*(?:(?:need|have|want|like|got|going)\s+to\s+|gotta\s+|gonna\s+)(?=(?:pick ?up|grab|get|buy|drop)\b)"#,
+                                  options: [.regularExpression, .caseInsensitive]) {
+            words = " " + words[lead.upperBound...]
+        }
         // Cut errands that follow the place: "Dunkin Donuts pick up a coffee" → "Dunkin Donuts".
         for verb in [" pick up ", " pickup ", " grab ", " get ", " buy ", " drop ", " to pick ", " to grab ", " to get ", " for "] {
             if let range = words.range(of: verb, options: .caseInsensitive), range.lowerBound > words.startIndex,

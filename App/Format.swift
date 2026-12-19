@@ -22,6 +22,18 @@ enum Format {
         date.formatted(date: .omitted, time: .shortened)
     }
 
+    /// "12:45 PM", "tomorrow, 12:45 PM" or "Sat, Dec 26, 12:45 PM".
+    static func when(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return time(date) }
+        return day(date) + ", " + time(date)
+    }
+
+    static func day(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "today" }
+        if Calendar.current.isDateInTomorrow(date) { return "tomorrow" }
+        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
     static func stops(_ count: Int) -> String {
         count == 1 ? "1 stop" : "\(count) stops"
     }

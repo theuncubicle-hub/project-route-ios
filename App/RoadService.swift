@@ -21,7 +21,11 @@ final class RoadService {
     private struct Key: Hashable {
         let from: String
         let to: String
+        /// Planned departure, or 0 for right now.
+        var when = 0.0
     }
+    /// When the trip is driven, for trips planned ahead. Apple Maps then estimates for that time.
+    var departing: Date?
     private var cache: [Key: (Date, Leg)] = [:]
     private var active: MKDirections?
     private var recent: [Date] = []
@@ -72,7 +76,8 @@ final class RoadService {
         var found: [RouteEdges.Edge: Leg] = [:]
         var pending: [(RouteEdges.Edge, Key)] = []
         for edge in edges {
-            let key = Key(from: Self.key(items[edge.from]), to: Self.key(items[edge.to]))
+            let key = Key(from: Self.key(items[edge.from]), to: Self.key(items[edge.to]),
+                          when: departing?.timeIntervalSince1970 ?? 0)
             if key.from == key.to {
                 found[edge] = .zero
             } else if let cached = cache[key] {
@@ -114,6 +119,8 @@ final class RoadService {
             request.source = a
             request.destination = b
             request.transportType = .automobile
+            // If Apple Maps can't answer for a future time, the last try asks without one.
+            if attempts < 2, let departing, departing > Date() { request.departureDate = departing }
             let directions = MKDirections(request: request)
             active = directions
             do {

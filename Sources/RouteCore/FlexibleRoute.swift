@@ -14,11 +14,16 @@ public struct FlexibleTrip {
     public var requiredBefore: [Int: Set<Int>]
     public var directlyAfter: [Int: Int]
     public var windows: [Int: ClosedRange<Double>]
+    /// Seconds spent at each logical stop.
+    public var dwell: [Int: Double]
+    /// Arrive at the last place by this time, on the same clock as `windows`.
+    public var deadline: Double?
 
     public init(candidates: [[Int]], nodeCount: Int, fixedEnd: Bool,
                 lockFirst: Bool = false, lockLast: Bool = false,
                 requiredBefore: [Int: Set<Int>] = [:], directlyAfter: [Int: Int] = [:],
-                windows: [Int: ClosedRange<Double>] = [:]) {
+                windows: [Int: ClosedRange<Double>] = [:],
+                dwell: [Int: Double] = [:], deadline: Double? = nil) {
         self.candidates = candidates
         self.nodeCount = nodeCount
         self.fixedEnd = fixedEnd
@@ -27,6 +32,8 @@ public struct FlexibleTrip {
         self.requiredBefore = requiredBefore
         self.directlyAfter = directlyAfter
         self.windows = windows
+        self.dwell = dwell
+        self.deadline = deadline
     }
 
     var endNode: Int? { fixedEnd ? nodeCount - 1 : nil }
@@ -76,7 +83,8 @@ public enum FlexibleRoute {
             let sub = nodes.map { i in nodes.map { j in i == j ? Leg.zero : matrix[i][j] } }
             guard let plan = try? Plan(matrix: sub, fixedEnd: trip.fixedEnd, objective: objective,
                                        lockFirst: trip.lockFirst, lockLast: trip.lockLast, windows: trip.windows,
-                                       requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter)
+                                       requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter,
+                                       dwell: trip.dwell, deadline: trip.deadline)
             else { continue }
             let score = objective == .time ? plan.estimate.seconds : plan.estimate.miles
             scored.append((score, FlexibleResult(choice: choice, plan: plan, matrix: sub, lookups: 0)))
@@ -228,7 +236,8 @@ public enum FlexibleRoute {
         let sub = nodes.map { i in nodes.map { j in i == j ? Leg.zero : full[i][j] } }
         let plan = try Plan(matrix: sub, fixedEnd: trip.fixedEnd, objective: objective,
                             lockFirst: trip.lockFirst, lockLast: trip.lockLast, windows: trip.windows,
-                            requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter)
+                            requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter,
+                                       dwell: trip.dwell, deadline: trip.deadline)
         let estimated = edges(trip, choice: result.choice, order: plan.order).filter { unavailable.contains($0) }.count
         return FlexibleOutcome(result: FlexibleResult(choice: result.choice, plan: plan, matrix: sub, lookups: known.count),
                                known: known, calibration: typical(), rounds: rounds, estimatedLegs: estimated)

@@ -22,6 +22,9 @@ struct VoiceTripSheet: View {
     /// Everything said so far, across "Add More by Voice" rounds.
     @State private var saidBefore = ""
     @State private var addingManually = false
+    /// A clock time that was said: arrive by (at `finalStop`) or leave at.
+    @State private var timing: TripTiming?
+    @State private var finalStop: UUID?
 
     private enum Phase { case listening, thinking, review }
 
@@ -33,6 +36,8 @@ struct VoiceTripSheet: View {
         /// Set when any of several locations will do; the route picks the best one.
         var option: FlexibleStop?
         var keep = true
+        /// Minutes to spend there, when said.
+        var minutes: Int?
     }
 
     struct PickedRule: Identifiable {
@@ -242,6 +247,27 @@ struct VoiceTripSheet: View {
                 }
             }
 
+            if let timing, let date = timing.date {
+                Section {
+                    let arriving = timing.kind == "arrive"
+                    DatePicker(arriving ? "Arrive by" : "Leave at", selection: Binding(
+                        get: { date }, set: { self.timing = TripTiming(kind: timing.kind, date: $0) }
+                    ), in: min(date, Date())...)
+                    if arriving {
+                        Picker("Final stop", selection: $finalStop) {
+                            ForEach(heard.filter { $0.keep && $0.place != nil }) { Text(title($0)).tag(Optional($0.id)) }
+                        }
+                    }
+                    Button("Don't Use a Time", role: .destructive) { self.timing = nil }
+                } header: {
+                    Text("Time")
+                } footer: {
+                    Text(timing.kind == "arrive"
+                         ? "The trip ends at this stop. Optimize Route shows when to leave."
+                         : "Optimize Route shows when you reach each stop.")
+                }
+            }
+
             Section {
                 Button("Add More by Voice", systemImage: "mic.badge.plus") {
                     appending = true
@@ -263,6 +289,8 @@ struct VoiceTripSheet: View {
                     rules = []
                     text = ""
                     saidBefore = ""
+                    timing = nil
+                    finalStop = nil
                     appending = false
                     phase = .listening
                     voice.begin()
@@ -309,6 +337,7 @@ struct VoiceTripSheet: View {
         guard let place = item.place else { return "Tap to search" }
         var parts: [String] = []
         if !item.errand.isEmpty { parts.append(item.errand.prefix(1).uppercased() + item.errand.dropFirst()) }
+        if let minutes = item.minutes { parts.append(StopMinutes.label(minutes) + " there") }
         if let option = item.option {
             parts.append("Best on route · \(option.pool.count) nearby")
             return parts.joined(separator: " · ")
@@ -339,7 +368,8 @@ struct VoiceTripSheet: View {
         let result = await TripUnderstanding.understand(spoken)
         usedAppleIntelligence = usedAppleIntelligence || result.usedAppleIntelligence
         var items = result.trip.stops.enumerated().map { index, query in
-            Heard(query: query, errand: result.errands.indices.contains(index) ? result.errands[index] : "")
+            Heard(query: query, errand: result.errands.indices.contains(index) ? result.errands[index] : "",
+                  minutes: result.trip.minutes[index])
         }
         for index in items.indices {
             let kind = result.kinds.indices.contains(index) ? result.kinds[index] : .unknown
@@ -360,7 +390,7 @@ struct VoiceTripSheet: View {
                 var first = true
                 for part in parts {
                     // The first half keeps the original id so its order rules still point at it.
-                    var piece = Heard(query: part.0, errand: first ? item.errand : "", place: part.1, option: part.2)
+                    var piece = Heard(query: part.0, errand: first ? item.errand : "", place: part.1, option: part.2, minutes: item.minutes)
                     if first { piece.id = item.id }
                     expanded.append(piece)
                     first = false
@@ -386,6 +416,15 @@ struct VoiceTripSheet: View {
             heard = expanded
             rules = newRules
         }
+        if let date = result.trip.arrive?.date(now: Date(), calendar: .current) {
+            timing = .arriveBy(date)
+            finalStop = result.trip.arriveStop.flatMap { items.indices.contains($0) ? items[$0].id : nil }
+        } else if let date = result.trip.leave?.date(now: Date(), calendar: .current) {
+            timing = .leaveAt(date)
+        }
+        // The time applies to a stop that was found, else the last one heard.
+        let usable = heard.filter { $0.keep && $0.place != nil }
+        if !usable.contains(where: { $0.id == finalStop }) { finalStop = usable.last?.id }
         appending = false
         phase = .review
     }
@@ -395,11 +434,21 @@ struct VoiceTripSheet: View {
         for item in heard where item.keep {
             guard let place = item.place else { continue }
             trip.addStop(place, flexible: item.option)
+            if let minutes = item.minutes { trip.setMinutes(minutes, at: place) }
             added[item.id] = place
         }
         for rule in rules where rule.keep {
             if let first = added[rule.first], let then = added[rule.then] {
                 trip.addRule(first: first, then: then, backToBack: rule.backToBack)
+            }
+        }
+        if let timing {
+            if timing.kind == "arrive" {
+                let last = finalStop.flatMap { added[$0] } ?? heard.last { added[$0.id] != nil }.flatMap { added[$0.id] }
+                if trip.endKind != .open { trip.setEnd(.open) }
+                trip.setTiming(timing, finalStop: last?.id)
+            } else {
+                trip.setTiming(timing)
             }
         }
         dismiss()

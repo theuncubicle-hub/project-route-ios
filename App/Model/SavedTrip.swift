@@ -19,7 +19,33 @@ struct SavedTrip: Codable, Identifiable, Hashable {
     /// Before/after rules as index pairs into `stops`: [first, then]. Optional so older saves still load.
     var order: [[Int]]?
 
+    // Everything below was added later, so it is optional and older saves still load.
+    var name: String?
+    /// "leave" or "arrive" with `timingDate`; nil means leave now.
+    var timing: String?
+    var timingDate: Date?
+    /// Minutes at each stop, matching `stops`.
+    var minutes: [Int]?
+    /// Arrival windows as [earliest, latest], matching `stops`; empty when a stop has none.
+    var windows: [[Date]]?
+    /// "Any location" choices, matching `stops`.
+    var flexible: [SavedFlexible?]?
+    var lockFirst: Bool?
+    var lockLast: Bool?
+    var objective: String?
+    /// The planned clock times, for the Trips list.
+    var leaves: Date?
+    var arrives: Date?
+
+    /// The planned times, while they're still ahead.
+    var upcoming: String? {
+        guard timingDate != nil, let leaves, let arrives, arrives > Date() else { return nil }
+        let day = Format.day(leaves)
+        return day.prefix(1).uppercased() + day.dropFirst() + ": leave \(Format.time(leaves)), arrive \(Format.time(arrives))"
+    }
+
     var title: String {
+        if let name, !name.isEmpty { return name }
         switch stops.count {
         case 0: return "Empty trip"
         case 1: return stops[0].name
@@ -33,6 +59,27 @@ struct SavedTrip: Codable, Identifiable, Hashable {
 
     static func encode(_ trips: [SavedTrip]) -> Data {
         (try? JSONEncoder().encode(trips)) ?? Data()
+    }
+}
+
+struct SavedFlexible: Codable, Hashable {
+    var label: String
+    var query: String
+    var anyOfType: Bool
+    var locked: Bool
+    var pool: [SavedPlace]
+}
+
+extension FlexibleStop {
+    init(saved: SavedFlexible) {
+        self.init(label: saved.label, query: saved.query, anyOfType: saved.anyOfType,
+                  pool: saved.pool.map { Place(saved: $0).item })
+        locked = saved.locked
+    }
+
+    var saved: SavedFlexible {
+        SavedFlexible(label: label, query: query, anyOfType: anyOfType, locked: locked,
+                      pool: pool.map { Place(item: $0).saved })
     }
 }
 

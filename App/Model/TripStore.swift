@@ -89,6 +89,10 @@ struct TimelineStop: Identifiable {
     let number: Int?
     let leg: Leg
     let arrival: Date
+    /// Minutes planned here before driving on; nil at the last place, where the trip is over.
+    let minutes: Int?
+
+    var leaves: Date { arrival.addingTimeInterval(Double(minutes ?? 0) * 60) }
 }
 
 /// Shared trip state for every screen. Route math stays in RouteCore.
@@ -105,6 +109,19 @@ final class TripStore {
     private(set) var lockLast = false
     private(set) var rules: [OrderRule] = []
     private(set) var flexible: [UUID: FlexibleStop] = [:]
+    private(set) var timing = TripTiming.now
+    /// Minutes at stops the user set; the rest use the usual time from Settings.
+    private(set) var stopMinutes: [UUID: Int] = [:]
+    /// The saved trip this came from or was saved as, and whether it changed since.
+    private(set) var savedID: UUID?
+    private(set) var savedName = ""
+    private(set) var isSaved = false
+    /// Set when a saved trip is opened from Trips, so Home plans and shows it.
+    var openRequested = false
+    /// A short note about the plan, such as a saved time that had passed.
+    private(set) var note: String?
+    /// Seconds past the wanted arrival when it can no longer be made, even leaving now.
+    private(set) var lateBy: Double?
     /// What the last plan learned, so other locations can be compared without new lookups.
     @ObservationIgnored private var lastSolve: LastSolve?
     /// Bumped when Choose Location learns more drive times, so its list refreshes.
@@ -213,6 +230,7 @@ final class TripStore {
         for index in offsets {
             let id = stops[index].id
             windows[id] = nil
+            stopMinutes[id] = nil
             flexible[id] = nil
             searchedArea[id] = nil
             rules.removeAll { $0.first == id || $0.then == id }
@@ -249,12 +267,16 @@ final class TripStore {
 
     /// Pin a stop to the end of the trip (also used for refrigerated or frozen items).
     func goLast(_ place: Place) {
+        pinLast(place)
+        edited(replan: true)
+    }
+
+    private func pinLast(_ place: Place) {
         if isFirst(place) { lockFirst = false }
         rules.removeAll { $0.first == place.id }
         stops.removeAll { $0.id == place.id }
         stops.append(place)
         lockLast = true
-        edited(replan: true)
     }
 
     // MARK: Order rules
@@ -430,6 +452,46 @@ final class TripStore {
         edited(replan: true)
     }
 
+    // MARK: Timing
+
+    func minutes(at place: Place) -> Int { stopMinutes[place.id] ?? StopMinutes.usual }
+
+    func setMinutes(_ minutes: Int, at place: Place) {
+        stopMinutes[place.id] = minutes
+        retimed()
+    }
+
+    /// `finalStop` is the stop an arrival time applies to when the trip ends at its last stop.
+    func setTiming(_ value: TripTiming, finalStop: UUID? = nil) {
+        timing = value
+        note = nil
+        if let finalStop, let place = stop(finalStop) {
+            if endKind == nil { endKind = .open }
+            pinLast(place)
+        }
+        retimed()
+    }
+
+    /// The last place of the trip, when it's known before planning.
+    var finalPlace: Place? {
+        if let end { return end }
+        if let last = timeline.last { return last.place }
+        return lockLast || stops.count == 1 ? stops.last : nil
+    }
+
+    var driveSeconds: Double { timeline.reduce(0) { $0 + $1.leg.seconds } }
+    var stopSeconds: Double { timeline.reduce(0) { $0 + Double($1.minutes ?? 0) * 60 } }
+
+    /// Times changed but not the places: update a shown route in place, reusing known drive times.
+    private func retimed() {
+        if plan != nil && canPlan {
+            isSaved = false
+            calculate(keepVisible: true)
+        } else {
+            edited(replan: false)
+        }
+    }
+
     func setWindow(_ window: ArrivalWindow?, for place: Place) {
         windows[place.id] = window
         if window != nil { objective = .time }
@@ -472,10 +534,21 @@ final class TripStore {
         lockFirst = false
         lockLast = false
         hasPlanned = false
+        timing = .now
+        stopMinutes = [:]
+        savedID = nil
+        savedName = ""
+        isSaved = false
+        note = nil
     }
 
+    /// Opens a saved trip. A planned time that has passed moves to the next day with that time still ahead.
     func load(_ saved: SavedTrip) {
         clear()
+        savedID = saved.id
+        savedName = saved.title
+        isSaved = true
+        openRequested = true
         start = saved.start.map(Place.init(saved:))
         stops = saved.stops.map(Place.init(saved:))
         endKind = saved.endKind.flatMap(TripEnd.init(rawValue:))
@@ -490,11 +563,59 @@ final class TripStore {
                   pair[0] != pair[1] else { return nil }
             return OrderRule(first: stops[pair[0]].id, then: stops[pair[1]].id, backToBack: pair.count > 2 && pair[2] == 1)
         }
+        lockFirst = saved.lockFirst ?? false
+        lockLast = saved.lockLast ?? false
+        if let value = saved.objective.flatMap(Plan.Objective.init(rawValue:)) { objective = value }
+
+        timing = TripTiming(kind: saved.timing, date: saved.timingDate)
+        var days = 0
+        if let date = timing.date, date <= Date() {
+            let calendar = Calendar.current
+            let behind = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: Date())).day ?? 0
+            days = behind
+            if let moved = timing.moved(days: days).date, moved <= Date() { days += 1 }
+            timing = timing.moved(days: days)
+            if let new = timing.date {
+                note = "This trip was planned for \(date.formatted(date: .abbreviated, time: .shortened)), so it was moved to \(Format.when(new))."
+                isSaved = false
+            }
+        }
+        for (index, stop) in stops.enumerated() {
+            if let minutes = saved.minutes, minutes.indices.contains(index) { stopMinutes[stop.id] = minutes[index] }
+            if let all = saved.flexible, all.indices.contains(index), let option = all[index] {
+                flexible[stop.id] = FlexibleStop(saved: option)
+            }
+            if let all = saved.windows, all.indices.contains(index), all[index].count == 2,
+               let early = Calendar.current.date(byAdding: .day, value: days, to: all[index][0]),
+               let late = Calendar.current.date(byAdding: .day, value: days, to: all[index][1]), late > Date(), early <= late {
+                windows[stop.id] = ArrivalWindow(earliest: early, latest: late)
+            }
+        }
     }
 
-    func snapshot() -> SavedTrip {
-        SavedTrip(
-            start: start.flatMap { $0.isCurrentLocation ? nil : $0.saved },
+    /// Remembers that this trip is stored as `saved`.
+    func markSaved(_ saved: SavedTrip) {
+        savedID = saved.id
+        savedName = saved.title
+        isSaved = true
+    }
+
+    /// A name to suggest when saving.
+    var suggestedName: String {
+        if !savedName.isEmpty { return savedName }
+        if let place = end.flatMap({ endKind == .custom ? $0 : nil }) ?? (timeline.last { $0.number != nil }?.place ?? stops.last) {
+            return place.name
+        }
+        return ""
+    }
+
+    func snapshot(id: UUID = UUID(), name: String? = nil) -> SavedTrip {
+        // Keep where the trip was planned from, but don't call it the current location later.
+        var from = start?.saved
+        if start?.isCurrentLocation == true { from?.name = "Saved start" }
+        return SavedTrip(
+            id: id,
+            start: from,
             stops: stops.map(\.saved),
             end: end?.saved,
             endKind: endKind?.rawValue,
@@ -502,7 +623,18 @@ final class TripStore {
                 guard let a = stops.firstIndex(where: { $0.id == rule.first }),
                       let b = stops.firstIndex(where: { $0.id == rule.then }) else { return nil }
                 return [a, b, rule.backToBack ? 1 : 0]
-            }
+            },
+            name: name,
+            timing: timing.kind,
+            timingDate: timing.date,
+            minutes: stops.map { minutes(at: $0) },
+            windows: stops.map { stop in windows[stop.id].map { [$0.earliest, $0.latest] } ?? [] },
+            flexible: stops.map { flexible[$0.id]?.saved },
+            lockFirst: lockFirst,
+            lockLast: lockLast,
+            objective: objective.rawValue,
+            leaves: plan == nil ? nil : departure,
+            arrives: timeline.last?.arrival
         )
     }
 
@@ -512,6 +644,7 @@ final class TripStore {
     /// which the user expects to take effect immediately).
     private func edited(replan: Bool, always: Bool = false) {
         invalidate()
+        isSaved = false
         guard replan, hasPlanned, canPlan else { return }
         if always { calculate(); return }
         switch UserDefaults.standard.string(forKey: AppSettings.modeKey) ?? AppSettings.ReplanMode.ask.rawValue {
@@ -531,13 +664,16 @@ final class TripStore {
         roads.cancel()
         task = nil
         linesTask = nil
-        if !keepVisible {
-            plan = nil
-            timeline = []
-            routeLines = []
-        }
+        if !keepVisible { dropPlan() }
         status = nil
         progress = nil
+    }
+
+    private func dropPlan() {
+        plan = nil
+        timeline = []
+        routeLines = []
+        lateBy = nil
     }
 
     /// `keepVisible` leaves the current route on screen until the new one is ready.
@@ -567,11 +703,29 @@ final class TripStore {
                 before[b + 1, default: []].insert(a + 1)
             }
         }
-        let leaving = Date()
+        // Every time below is in seconds from `leaving`: now, or the chosen leave time.
+        let now = Date()
+        var leaving = now
+        if case .leaveAt(let date) = timing { leaving = max(date, now) }
+        var target: Double?
+        if case .arriveBy(let date) = timing { target = date.timeIntervalSince(leaving) }
+        let deadline = target
+        let stays = stops.map { Double(minutes(at: $0)) * 60 }
+        let dwell = Dictionary(uniqueKeysWithValues: stays.enumerated().map { ($0 + 1, $1) })
+        // Ask Apple Maps about the time of the drive, to the half hour so small edits reuse answers.
+        var driving: Date?
+        if case .leaveAt = timing { driving = leaving }
+        if case .arriveBy(let date) = timing { driving = date.addingTimeInterval(-stays.reduce(0, +) - 1800) }
+        if let time = driving {
+            let rounded = Date(timeIntervalSince1970: (time.timeIntervalSince1970 / 1800).rounded() * 1800)
+            driving = rounded > now.addingTimeInterval(600) ? rounded : nil
+        }
+        let base = leaving
+        roads.departing = driving
         var times: [Int: ClosedRange<Double>] = [:]
         for (index, stop) in stops.enumerated() {
             if let window = schedule[stop.id] {
-                times[index + 1] = window.earliest.timeIntervalSince(leaving)...window.latest.timeIntervalSince(leaving)
+                times[index + 1] = window.earliest.timeIntervalSince(base)...window.latest.timeIntervalSince(base)
             }
         }
         let constraints = times
@@ -622,7 +776,8 @@ final class TripStore {
                 let straight: (Int, Int) -> Double = { spots[$0].distance(from: spots[$1]) / 1609.344 }
                 let whole = FlexibleTrip(candidates: candidates, nodeCount: nodes.count, fixedEnd: fixed,
                                          lockFirst: keepFirst, lockLast: keepLast,
-                                         requiredBefore: before, directlyAfter: directly, windows: constraints)
+                                         requiredBefore: before, directlyAfter: directly, windows: constraints,
+                                         dwell: dwell, deadline: deadline)
 
                 // 3. Shortlist the locations that suit the whole trip, then look up real drive times only as needed.
                 var solving = whole
@@ -648,17 +803,18 @@ final class TripStore {
                 }
                 let points = [start] + stops + [end].compactMap { $0 }
                 hasPlanned = true
-                departure = leaving
                 plan = result.plan
                 lastSolve = LastSolve(trip: whole, nodes: nodes, known: outcome.known, calibration: outcome.calibration,
                                       choice: result.choice, objective: goal)
-                timeline = Self.timeline(matrix: result.matrix, points: points, order: result.plan.order,
-                                         fixedEnd: fixed, departure: leaving, windows: constraints)
+                buildTimeline(matrix: result.matrix, points: points, order: result.plan.order, fixedEnd: fixed,
+                         base: base, deadline: deadline, stays: dwell, windows: constraints)
                 status = nil
                 routeLines = []
                 loadLines([start] + timeline.map(\.place))
             } catch {
                 guard !Task.isCancelled else { return }
+                // A route kept on screen while re-planning no longer matches the trip.
+                dropPlan()
                 if error is OptimizationError {
                     status = "No route fits. A stop may be unreachable by car, or an arrival time, pinned stop or before/after rule can't be met. Check those, then try again."
                 } else if (error as? MKError)?.code == .loadingThrottled {
@@ -671,21 +827,32 @@ final class TripStore {
         }
     }
 
-    private static func timeline(matrix: [[Leg]], points: [Place], order: [Int], fixedEnd: Bool,
-                                 departure: Date, windows: [Int: ClosedRange<Double>]) -> [TimelineStop] {
+    /// Puts clock times on the chosen order. With an arrival time, works backward to the latest departure.
+    private func buildTimeline(matrix: [[Leg]], points: [Place], order: [Int], fixedEnd: Bool, base: Date,
+                          deadline: Double?, stays: [Int: Double], windows: [Int: ClosedRange<Double>]) {
         let last = points.count - 1
         let path = [0] + order + (fixedEnd ? [last] : [])
-        var elapsed = 0.0
-        var rows: [TimelineStop] = []
-        for (position, (from, to)) in zip(path, path.dropFirst()).enumerated() {
-            let leg = matrix[from][to]
-            elapsed += leg.seconds
-            if let window = windows[to] { elapsed = max(elapsed, window.lowerBound) }
-            let isEnd = fixedEnd && to == last
-            rows.append(TimelineStop(place: points[to], number: isEnd ? nil : position + 1,
-                                     leg: leg, arrival: departure.addingTimeInterval(elapsed)))
+        let places = Array(path.dropFirst())
+        let legs = zip(path, places).map { matrix[$0][$1] }
+        let seconds = legs.map(\.seconds)
+        let waits = places.enumerated().map { $0 == places.count - 1 ? 0 : (stays[$1] ?? 0) }
+        let allowed = places.map { windows[$0] }
+        var leave = 0.0
+        if let deadline {
+            let latest = Schedule.latestDeparture(legs: seconds, stays: waits, windows: allowed, deadline: deadline) ?? 0
+            // Round down to the minute so the time shown is never too late.
+            let clock = base.timeIntervalSinceReferenceDate
+            leave = max(0, ((clock + latest) / 60).rounded(.down) * 60 - clock)
         }
-        return rows
+        departure = base.addingTimeInterval(leave)
+        let arrivals = Schedule.arrivals(departure: leave, legs: seconds, stays: waits, windows: allowed)
+        let late = (arrivals.last ?? 0) - (deadline ?? .infinity)
+        lateBy = late >= 60 ? late : nil
+        timeline = places.enumerated().map { position, node in
+            TimelineStop(place: points[node], number: fixedEnd && node == last ? nil : position + 1,
+                         leg: legs[position], arrival: base.addingTimeInterval(arrivals[position]),
+                         minutes: position == places.count - 1 ? nil : Int((stays[node] ?? 0) / 60))
+        }
     }
 
     /// Drive lines for the map, one request per leg of the chosen order only.

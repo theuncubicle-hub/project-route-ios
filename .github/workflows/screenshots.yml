@@ -6,7 +6,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: bash Scripts/select-xcode.sh
@@ -28,10 +28,10 @@ jobs:
           mkdir -p shots
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for screen in home editor search voice route locations; do
+            for screen in home editor voice route planned timing trips; do
               xcrun simctl terminate "$device" com.theuncubicle.projectroute || true
               xcrun simctl launch "$device" com.theuncubicle.projectroute -demoScreen "$screen"
-              if [ "$screen" = home ]; then sleep 8; else sleep 45; fi
+              if [[ "$screen" == home || "$screen" == timing || "$screen" == trips ]]; then sleep 8; else sleep 45; fi
               xcrun simctl io "$device" screenshot "shots/$screen-$mode.png"
             done
           done

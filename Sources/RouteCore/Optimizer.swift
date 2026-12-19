@@ -6,15 +6,19 @@ public enum OptimizationError: Error { case invalidMatrix, tooManyStops, noRoute
 /// Matrix indexes: start = 0, stops = 1...stopCount, optional end = stopCount + 1.
 public enum Optimizer {
     /// `requiredBefore[j]` lists stops that must be visited before stop `j` (e.g. pick up before drop off).
+    /// `dwell[j]` is time spent at stop `j`, in the same unit as `cost`.
     /// `directlyAfter[j] = i` means stop `j` must come immediately after stop `i`, with nothing between.
     public static func order(cost: [[Double]], stopCount n: Int, fixedEnd: Bool,
                              windows: [Int: ClosedRange<Double>] = [:],
                              requiredBefore: [Int: Set<Int>] = [:],
-                             directlyAfter: [Int: Int] = [:]) throws -> [Int] {
+                             directlyAfter: [Int: Int] = [:],
+                             dwell: [Int: Double] = [:]) throws -> [Int] {
         guard n >= 0, n <= 15 else { throw OptimizationError.tooManyStops }
         let size = n + 1 + (fixedEnd ? 1 : 0)
         guard cost.count == size, cost.allSatisfy({ $0.count == size && $0.allSatisfy { !$0.isNaN && $0 >= 0 } }) else { throw OptimizationError.invalidMatrix }
         guard windows.keys.allSatisfy({ $0 > 0 && $0 <= n }) else { throw OptimizationError.invalidMatrix }
+        guard dwell.allSatisfy({ $0.key > 0 && $0.key <= n && $0.value.isFinite && $0.value >= 0 }) else { throw OptimizationError.invalidMatrix }
+        let stay = (0..<n).map { dwell[$0 + 1] ?? 0 }
         guard requiredBefore.allSatisfy({ key, value in
             key > 0 && key <= n && value.allSatisfy { $0 > 0 && $0 <= n && $0 != key }
         }) else { throw OptimizationError.invalidMatrix }
@@ -53,7 +57,7 @@ public enum Optimizer {
                 for k in 0..<n where previous & (1 << k) != 0 {
                     if pred[j] >= 0 && pred[j] != k { continue }
                     if succ[k] >= 0 && succ[k] != j { continue }
-                    let candidate = arrival(dp[previous * n + k] + cost[k + 1][j + 1], at: j + 1)
+                    let candidate = arrival(dp[previous * n + k] + stay[k] + cost[k + 1][j + 1], at: j + 1)
                     if candidate < dp[mask * n + j] {
                         dp[mask * n + j] = candidate
                         parent[mask * n + j] = k
@@ -65,7 +69,7 @@ public enum Optimizer {
         var best = Double.infinity
         var last = -1
         for j in 0..<n {
-            let candidate = dp[mask * n + j] + (fixedEnd ? cost[j + 1][n + 1] : 0)
+            let candidate = dp[mask * n + j] + stay[j] + (fixedEnd ? cost[j + 1][n + 1] : 0)
             if candidate < best { best = candidate; last = j }
         }
         guard last >= 0, best.isFinite else { throw OptimizationError.noRoute }

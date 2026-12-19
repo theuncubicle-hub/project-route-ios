@@ -7,9 +7,8 @@ struct RouteView: View {
     @Environment(TripStore.self) private var trip
     @AppStorage(AppSettings.mpgKey) private var mpg = 0.0
     @AppStorage(AppSettings.priceKey) private var price = 0.0
-    @AppStorage(AppSettings.tripsKey) private var savedData = Data()
     @State private var showEditor = false
-    @State private var saved = false
+    @State private var timing = false
     @State private var demoLocations: Place?
     @Environment(\.openURL) private var openURL
 
@@ -39,6 +38,7 @@ struct RouteView: View {
                     }
             }
         }
+        .sheet(isPresented: $timing) { TimingSheet() }
         .sheet(item: $demoLocations) { ChooseLocationSheet(place: $0) }
         #if DEBUG
         .task {
@@ -74,6 +74,7 @@ struct RouteView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    timingCard
                     objectivePicker
                     if trip.replanOffer { ReplanBanner() }
                     VStack(alignment: .leading, spacing: 16) {
@@ -96,17 +97,14 @@ struct RouteView: View {
                         }
                     }
                     .animation(.easeInOut(duration: 0.2), value: trip.isRefreshing)
-                    HStack {
-                        Text("Tap a stop for directions to just that stop.")
-                        Spacer()
-                        Button(saved ? "Saved" : "Save Trip", systemImage: saved ? "checkmark" : "square.and.arrow.down") {
-                            savedData = SavedTrip.encode([trip.snapshot()] + SavedTrip.load(savedData))
-                            saved = true
-                        }
-                        .disabled(saved)
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    SaveTripButton()
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                        .disabled(trip.isRefreshing)
+                    Text("Tap a stop for directions to just that stop. Times are estimates from Apple Maps, and traffic can change. Check again before you leave.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(20)
             }
@@ -128,6 +126,71 @@ struct RouteView: View {
             .background(.bar)
             .accessibilityHint("Opens Apple Maps with every stop in this order")
         }
+    }
+
+    /// When to leave and when you arrive. Tap to change the time.
+    private var timingCard: some View {
+        Button { timing = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: trip.lateBy == nil ? "clock" : "exclamationmark.triangle")
+                    .font(.title2)
+                    .foregroundStyle(trip.lateBy == nil ? Color.accentColor : Color(.label))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(headline)
+                        .font(.title3.bold())
+                        .foregroundStyle(Color(.label))
+                    if let last = trip.timeline.last {
+                        Text("Arrive at \(last.place.name) at \(Format.time(last.arrival))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(breakdown)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let late = trip.lateBy, case .arriveBy(let wanted) = trip.timing {
+                        Text("That's \(Format.duration(late)) after \(Format.when(wanted)). Pick a later time or shorten your stops.")
+                            .font(.footnote)
+                            .foregroundStyle(Color(.label))
+                    }
+                    if let note = trip.note {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text("Change")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(trip.isRefreshing ? 0.35 : 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Change when you leave or arrive")
+    }
+
+    private var headline: String {
+        if trip.lateBy != nil { return "Leave now, but you'll be late" }
+        switch trip.timing {
+        case .now: return "Leave now"
+        case .leaveAt: return "Leave at " + Format.when(trip.departure)
+        case .arriveBy: return "Leave by " + Format.when(trip.departure)
+        }
+    }
+
+    private var breakdown: String {
+        guard let last = trip.timeline.last else { return "" }
+        let total = last.arrival.timeIntervalSince(trip.departure)
+        let waiting = total - trip.driveSeconds - trip.stopSeconds
+        var parts = [Format.duration(trip.driveSeconds) + " driving"]
+        if trip.stopSeconds > 0 { parts.append(Format.duration(trip.stopSeconds) + " at stops") }
+        if waiting >= 60 { parts.append(Format.duration(waiting) + " waiting") }
+        return parts.joined(separator: " + ")
     }
 
     /// Time / Distance / Fuel, right on the route. Changing it re-optimizes in place.
@@ -161,12 +224,35 @@ struct RouteView: View {
                             detail: (trip.flexible[row.place.id] != nil ? "Best on your route · " : "")
                                 + Format.duration(row.leg.seconds) + " · " + Format.miles(row.leg.miles),
                             time: Format.time(row.arrival)) { row.place.openInMaps() }
+                if row.minutes != nil, let place = trip.stop(row.place.id) { stopTime(row, place) }
                 if row.id != trip.timeline.last?.id {
                     Divider().padding(.leading, 56)
                 }
             }
         }
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// "5 min here · leave 12:09 PM", changeable in place.
+    private func stopTime(_ row: TimelineStop, _ place: Place) -> some View {
+        Menu {
+            StopMinutesPicker(place: place)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "hourglass")
+                Text((row.minutes ?? 0) == 0 ? "Add time here" : "\(StopMinutes.label(row.minutes ?? 0)) here · leave \(Format.time(row.leaves))")
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                Spacer(minLength: 0)
+            }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Color.accentColor)
+            .padding(.leading, 56)
+            .padding(.trailing, 14)
+            .frame(minHeight: 44, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Time at \(place.name): \(StopMinutes.label(row.minutes ?? 0)). Leave at \(Format.time(row.leaves))")
+        .accessibilityHint("Changes how long you stay")
     }
 
     /// Apple Maps takes every stop in order on iOS 18.4 and later; earlier versions get the first stop.
@@ -194,7 +280,8 @@ struct RouteView: View {
     }
 
     private func summary(_ plan: Plan) -> String {
-        var parts = [Format.stops(trip.stops.count), Format.miles(plan.estimate.miles), Format.duration(plan.estimate.seconds)]
+        let total = trip.timeline.last.map { $0.arrival.timeIntervalSince(trip.departure) } ?? plan.estimate.seconds
+        var parts = [Format.stops(trip.stops.count), Format.miles(plan.estimate.miles), Format.duration(total) + " total"]
         if let cost = fuel.cost(plan.estimate) { parts.append("est. " + Format.money(cost)) }
         return parts.joined(separator: " · ")
     }

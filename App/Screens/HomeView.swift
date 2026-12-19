@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var waitingForPlan = false
     @State private var choosing: Endpoint?
     @State private var planningByVoice = false
+    @State private var timing = false
 
     var body: some View {
         ScrollView {
@@ -39,7 +40,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Upcoming Trip")
                         .font(.title3.bold())
-                    TripCard(choosing: $choosing) { showEditor = true }
+                    TripCard(choosing: $choosing, timing: $timing) { showEditor = true }
                     if trip.replanOffer {
                         ReplanBanner()
                     }
@@ -82,6 +83,9 @@ struct HomeView: View {
             #endif
         }
         .endpointPicker($choosing)
+        .sheet(isPresented: $timing) { TimingSheet() }
+        .onAppear(perform: openSaved)
+        .onChange(of: trip.openRequested) { openSaved() }
         .alert("Couldn't Build Your Route", isPresented: Binding(
             get: { trip.failure != nil && !showRoute },
             set: { if !$0 { trip.failure = nil } }
@@ -103,6 +107,8 @@ struct HomeView: View {
             DemoTrip.seed(trip)
             if DemoTrip.screen == "editor" { showEditor = true; return }
             if DemoTrip.screen == "search" { adding = .manual; return }
+            if DemoTrip.screen == "timing" { timing = true; return }
+            if DemoTrip.screen == "trips" { return }
             if let screen = DemoTrip.screen, screen != "home", trip.plan == nil {
                 waitingForPlan = true
                 trip.calculate()
@@ -112,6 +118,16 @@ struct HomeView: View {
         .onChange(of: trip.isCalculating) { _, busy in
             if !busy && trip.plan == nil { waitingForPlan = false }
         }
+    }
+
+    /// A trip opened from Trips is planned right away and its route shown.
+    private func openSaved() {
+        guard trip.openRequested else { return }
+        trip.openRequested = false
+        showEditor = false
+        guard trip.canPlan else { showRoute = false; return }
+        waitingForPlan = true
+        trip.calculate()
     }
 
     private var optimizeButton: some View {
@@ -224,6 +240,7 @@ private struct ActionTile: View {
 private struct TripCard: View {
     @Environment(TripStore.self) private var trip
     @Binding var choosing: Endpoint?
+    @Binding var timing: Bool
     let editStops: () -> Void
 
     var body: some View {
@@ -235,6 +252,8 @@ private struct TripCard: View {
                 done: !trip.stops.isEmpty, action: editStops)
             Divider().padding(.leading, 52)
             row(title: "End", value: trip.endValue, done: trip.endChosen) { choosing = .end }
+            Divider().padding(.leading, 52)
+            row(title: "When", value: trip.timing.label, done: true) { timing = true }
         }
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }

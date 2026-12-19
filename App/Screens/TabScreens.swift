@@ -7,7 +7,12 @@ struct TripsView: View {
     @AppStorage(AppSettings.tripsKey) private var data = Data()
     let openHome: () -> Void
 
-    private var trips: [SavedTrip] { SavedTrip.load(data) }
+    /// Planned trips still ahead come first, soonest at the top, then the rest, newest first.
+    private var trips: [SavedTrip] {
+        let all = SavedTrip.load(data)
+        let ahead = all.filter { $0.upcoming != nil }.sorted { ($0.leaves ?? .distantFuture) < ($1.leaves ?? .distantFuture) }
+        return ahead + all.filter { $0.upcoming == nil }
+    }
 
     var body: some View {
         List {
@@ -20,13 +25,18 @@ struct TripsView: View {
                         Text(saved.title)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
+                        if let upcoming = saved.upcoming {
+                            Label(upcoming, systemImage: "clock")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.accentColor)
+                        }
                         Text(Format.stops(saved.stops.count) + " · Saved " + saved.date.formatted(date: .abbreviated, time: .omitted))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 2)
                 }
-                .accessibilityHint("Loads this trip on Home")
+                .accessibilityHint("Opens this trip and updates its drive times")
             }
             .onDelete { offsets in
                 var list = trips
@@ -37,7 +47,7 @@ struct TripsView: View {
         .overlay {
             if trips.isEmpty {
                 ContentUnavailableView("No Saved Trips", systemImage: "map",
-                                       description: Text("Tap Save Trip on an optimized route to plan it again later."))
+                                       description: Text("Plan a trip for now or later, then tap Save Trip to keep it here."))
             }
         }
         .navigationTitle("Trips")
@@ -118,6 +128,7 @@ struct RoutinesView: View {
 struct SettingsView: View {
     @AppStorage(AppSettings.objectiveKey) private var objective = Plan.Objective.time.rawValue
     @AppStorage(AppSettings.modeKey) private var mode = AppSettings.ReplanMode.ask.rawValue
+    @AppStorage(AppSettings.stopMinutesKey) private var stopMinutes = StopMinutes.standard
     @AppStorage(AppSettings.mpgKey) private var mpg = 0.0
     @AppStorage(AppSettings.priceKey) private var price = 0.0
     @AppStorage(AppSettings.homeKey) private var homeData = Data()
@@ -140,6 +151,14 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("Used for new trips. You can change it on any trip.")
+            }
+
+            Section {
+                Picker("Usual time at a stop", selection: $stopMinutes) {
+                    ForEach(StopMinutes.choices(including: stopMinutes), id: \.self) { Text(StopMinutes.label($0)).tag($0) }
+                }
+            } footer: {
+                Text("Added to every stop unless you set its own time. Counts toward arrival times and when to leave.")
             }
 
             Section {

@@ -57,6 +57,8 @@ struct StopRow: View {
             if trip.flexible[place.id] != nil {
                 Button("Choose Location…", systemImage: "mappin.and.ellipse") { choosingLocation = true }
             }
+            StopMinutesPicker(place: place)
+                .pickerStyle(.menu)
             Button(trip.windows[place.id] == nil ? "Arrive By…" : "Change Arrival Time…", systemImage: "clock") {
                 editingArrival = true
             }
@@ -104,8 +106,13 @@ struct StopRow: View {
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(2)
                     }
+                    if trip.minutes(at: place) > 0 && !(trip.isLast(place) && trip.endKind == .open) {
+                        Label(StopMinutes.label(trip.minutes(at: place)) + " here", systemImage: "hourglass")
+                            .font(.footnote)
+                            .foregroundStyle(Color(.secondaryLabel))
+                    }
                     if let window = trip.windows[place.id] {
-                        Label("Arrive by \(Format.time(window.latest))", systemImage: "clock")
+                        Label("Arrive by \(Format.when(window.latest))", systemImage: "clock")
                             .font(.footnote)
                             .foregroundStyle(Color.accentColor)
                     }
@@ -119,7 +126,7 @@ struct StopRow: View {
             }
             .contentShape(Rectangle())
         }
-        .accessibilityHint("Options for this stop: go before or after another stop, go first or last, arrival time, remove")
+        .accessibilityHint("Options for this stop: go before or after another stop, go first or last, time here, arrival time, remove")
         .sheet(isPresented: $choosingLocation) {
             ChooseLocationSheet(place: place)
         }
@@ -165,7 +172,7 @@ private struct ArrivalSheet: View {
                         set: { window = ArrivalWindow(earliest: window.earliest, latest: max(window.earliest, $0)) }
                     ), in: window.earliest...)
                 } footer: {
-                    Text("For appointments or store hours you know. Uses drive time only, not time spent at each stop or future traffic.")
+                    Text("For appointments or store hours you know. Includes the time at each stop. Traffic can change.")
                 }
                 if trip.windows[place.id] != nil {
                     Section {
@@ -187,7 +194,13 @@ private struct ArrivalSheet: View {
                     }
                 }
             }
-            .onAppear { if let saved = trip.windows[place.id] { window = saved } }
+            .onAppear {
+                if let saved = trip.windows[place.id] {
+                    window = saved
+                } else if let day = trip.timing.date {
+                    window = ArrivalWindow(earliest: day.addingTimeInterval(-3600), latest: day)
+                }
+            }
         }
     }
 }

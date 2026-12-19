@@ -38,13 +38,38 @@ enum TripUnderstanding {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), appleIntelligenceAvailable, let result = try? await withModel(speech),
            !result.trip.stops.isEmpty {
-            return result
+            return timed(result, from: SpokenTrip.parse(speech))
         }
         #endif
         let trip = SpokenTrip.parse(speech)
         let kinds: [Kind] = trip.stops.map { PlaceLookup.isCategory($0) ? .anyOfType : .unknown }
         return Result(trip: trip, errands: Array(repeating: "", count: trip.stops.count), kinds: kinds,
                       usedAppleIntelligence: false)
+    }
+
+    /// Clock times and stop lengths always come from the exact parser, never the language model.
+    /// Its stops are matched to the model's by name.
+    private static func timed(_ result: Result, from parsed: SpokenTrip) -> Result {
+        var result = result
+        func words(_ text: String) -> Set<String> {
+            Set(text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)).subtracting(["", "the", "a", "my", "store", "to"])
+        }
+        func match(_ index: Int) -> Int? {
+            let name = words(parsed.stops[index])
+            let scores = result.trip.stops.map { name.intersection(words($0)).count }
+            if let best = scores.max(), best > 0 { return scores.firstIndex(of: best) }
+            return parsed.stops.count == result.trip.stops.count ? index : nil
+        }
+        result.trip.arrive = parsed.arrive
+        result.trip.leave = parsed.leave
+        result.trip.arriveStop = parsed.arriveStop.flatMap(match)
+        let every = Set(parsed.minutes.values)
+        if parsed.minutes.count == parsed.stops.count, every.count == 1, let same = every.first, parsed.stops.count > 1 {
+            for index in result.trip.stops.indices { result.trip.minutes[index] = same }
+        } else {
+            for (index, minutes) in parsed.minutes { if let found = match(index) { result.trip.minutes[found] = minutes } }
+        }
+        return result
     }
 
     #if canImport(FoundationModels)
@@ -58,6 +83,7 @@ enum TripUnderstanding {
             Do not include errands in the place name, do not invent places, and do not add the driver's home unless they say to stop there.
             Add an order rule only when the order is required: they said then, first, before or after, or something is picked up at one place and dropped off or delivered at another.
             Set backToBack to true when something picked up is delivered or dropped off at the other stop, or when they say "then", "next" or "right after" to go straight from one place to the other, so nothing should come between them. Use false only for "before" or "after" without going straight there.
+            Ignore clock times and how long they will stay; those are handled separately.
             Rule indexes are zero-based positions in your stops list.
             """)
         let response = try await session.respond(to: speech, generating: HeardTrip.self)
