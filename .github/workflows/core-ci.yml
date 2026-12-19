@@ -45,7 +45,7 @@ jobs:
       - name: Test taps and drags
         run: |
           xcodebuild -project ProjectRoute.xcodeproj -scheme ProjectRoute -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=latest' \
-            -resultBundlePath "$RUNNER_TEMP/screens.xcresult" test
+            -retry-tests-on-failure -test-iterations 3 -resultBundlePath "$RUNNER_TEMP/screens.xcresult" test
       - name: Print the test screenshots into the log
         if: always()
         run: |

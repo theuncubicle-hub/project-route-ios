@@ -153,3 +153,13 @@ Pull before starting. Before stopping, update this section: what changed, what i
 2. Name **Stopsy** and **no ATT prompt** are done everywhere (App Store Connect listing name is "Stopsy: Errand Route Planner"). Still to do: update the App Store privacy label for AdMob data (Product Interaction, Advertising Data, Diagnostics, coarse location; Device ID only if ATT is added) and the app name in App Store Connect, AdMob and the policy pages.
 2. Production ads: add GoogleMobileAds and UMP to the standard target, banner only on Home, never on route or navigation screens, consent before any request. Blocked on a hosted privacy policy URL for the AdMob GDPR and US state messages (owner action).
 3. Device checklist in VALIDATION.md.
+
+### 2026-12-19, final stop and own order (Claude)
+
+- Owner feedback on 23.1: "At my last stop" never asked which stop was last, so the solver finished at the wrong place; he also wanted to drag stops.
+- `EndSheet` replaces the end pop-up: pick any stop as the final one, somewhere else, or "Wherever is fastest". `TripStore.endAt`. Removing the final stop asks again.
+- `TripStore.ownOrder` ("Best order" / "My order" on Plan): dragging a handle (`ReorderStack`) on Plan or Your route keeps exactly that order. It's sent to the solver as a full `directlyAfter` chain. Saved in `SavedTrip.ownOrder`.
+- Voice review always shows where the trip ends and never assumes it; "end at X", "last stop is X" and "finally X" are understood (`SpokenTrip.finalStop`). Order rules from Apple Intelligence are ignored when no ordering word was said (`SpokenTrip.saysOrder`).
+- "At a set time" can be marked as the final stop, which then works back to a leave time.
+- Names like "Kingpin Bowling Alley" are no longer split into two stops.
+- New `UITests/` run in the `screens` job of core-ci: real taps and drags on Plan and Your route.

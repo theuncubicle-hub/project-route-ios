@@ -172,12 +172,24 @@ enum PlaceLookup {
         }
         for cut in 1..<words.count {
             let left = words[..<cut].joined(separator: " "), right = words[cut...].joined(separator: " ")
-            guard !isCategory(left), !isCategory(right), !keyWords(left).isEmpty, !keyWords(right).isEmpty else { continue }
+            guard !isCategory(left), !isCategory(right), !isGeneric(left), !isGeneric(right), !keyWords(left).isEmpty, !keyWords(right).isEmpty else { continue }
             guard let a = await resolve(left, kind: .unknown, near: reference), matches(a.0, left),
                   let b = await resolve(right, kind: .unknown, near: reference), matches(b.0, right) else { continue }
             return [(left, a.0, a.1), (right, b.0, b.1)]
         }
         return nil
+    }
+
+    /// Words that describe a place but don't name one, so "Kingpin Bowling Alley" and "City Hall" stay whole.
+    private static let genericWords: Set<String> = [
+        "bowling", "alley", "lanes", "movie", "movies", "theater", "theatre", "cinema", "school", "academy", "elementary", "middle",
+        "high", "church", "city", "town", "county", "hall", "center", "centre", "mall", "plaza", "park", "library", "museum", "hospital",
+        "clinic", "office", "building", "store", "shop", "market", "supermarket", "restaurant", "cafe", "bar", "grill", "gym", "fitness",
+        "salon", "airport", "station", "bank", "house", "club", "pool", "field", "stadium", "arena", "hotel", "north", "south", "east", "west", "the",
+    ]
+
+    private static func isGeneric(_ text: String) -> Bool {
+        text.lowercased().split(separator: " ").allSatisfy { genericWords.contains(String($0)) }
     }
 
     private static func matches(_ place: Place, _ said: String) -> Bool {

@@ -65,7 +65,7 @@ struct EndSheet: View {
             dismiss()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: image).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
+                Image(systemName: image).font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(on ? .body.weight(.semibold) : .body).foregroundStyle(Theme.ink)
                     if let detail { Text(detail).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(2) }
