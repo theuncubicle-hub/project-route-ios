@@ -315,11 +315,17 @@ struct RailRow<Trailing: View>: View {
     var action: (() -> Void)?
     var hint = ""
     @ViewBuilder let trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Very large text puts the trailing control under the words instead of squeezing them.
+    private var layout: AnyLayout {
+        textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             RouteRail(mark: mark, above: above, below: below)
-            HStack(spacing: 10) {
+            layout {
                 if let action {
                     Button(action: action) { words }
                         .buttonStyle(.plain)

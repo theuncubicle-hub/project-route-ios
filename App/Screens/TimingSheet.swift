@@ -67,7 +67,9 @@ struct TimingSheet: View {
                 .frame(height: 150)
                 .clipped()
             Theme.line.frame(height: 1)
-            DatePicker("Day", selection: $date, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
+            DatePicker(selection: $date, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date) {
+                Text("Day").lineLimit(1).minimumScaleFactor(0.5)
+            }
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)

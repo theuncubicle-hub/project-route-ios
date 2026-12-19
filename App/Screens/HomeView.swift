@@ -19,6 +19,7 @@ struct HomeView: View {
     @State private var editing: EditedStop?
     @State private var saving = false
     @State private var clearing = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private struct EditedStop: Identifiable { let id: UUID }
 
@@ -100,7 +101,7 @@ struct HomeView: View {
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.trailing, 60)
-                    Text("Say every stop and when you need to arrive. TidyRoute works out the order and when to leave.")
+                    Text("Say your stops and when to arrive. TidyRoute works out the order and when to leave.")
                         .foregroundStyle(Theme.softOnDeep)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { planningByVoice = true } label: {
@@ -240,10 +241,11 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(trip.timing.shortLabel).font(.body.weight(.semibold)).foregroundStyle(.white)
                     Text(whenDetail).font(.subheadline).foregroundStyle(Theme.softOnDeep)
+                    if textSize.isAccessibilitySize { change }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Change").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.glass)
+                if !textSize.isAccessibilitySize { change }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
@@ -253,6 +255,10 @@ struct HomeView: View {
         .buttonStyle(.plain)
         .deepPanel()
         .accessibilityHint("Leave now, leave at a time, or arrive by a time")
+    }
+
+    private var change: some View {
+        Text("Change").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.glass)
     }
 
     private var whenDetail: String {

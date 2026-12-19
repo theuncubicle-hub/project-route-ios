@@ -111,6 +111,7 @@ struct TripsView: View {
         VStack(alignment: side, spacing: 0) {
             Text(label).font(.subheadline).foregroundStyle(Theme.softOnDeep)
             Text(Format.time(date)).font(Theme.display(23, relativeTo: .title2)).monospacedDigit().foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.5)
         }
     }
 
@@ -342,12 +343,14 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent("Miles per gallon") {
-                    TextField("Add", value: Binding(get: { mpg > 0 ? mpg : nil }, set: { mpg = $0 ?? 0 }), format: .number)
+                    TextField("Add", value: Binding(get: { mpg > 0 ? mpg : nil }, set: { mpg = $0 ?? 0 }), format: .number,
+                              prompt: Text("Add").foregroundStyle(Theme.quiet))
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                 }
                 LabeledContent("Gas price per gallon") {
-                    TextField("Add", value: Binding(get: { price > 0 ? price : nil }, set: { price = $0 ?? 0 }), format: .currency(code: "USD"))
+                    TextField("Add", value: Binding(get: { price > 0 ? price : nil }, set: { price = $0 ?? 0 }), format: .currency(code: "USD"),
+                              prompt: Text("Add").foregroundStyle(Theme.quiet))
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                 }
