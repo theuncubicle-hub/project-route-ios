@@ -29,6 +29,17 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 
 ## Shared work log (ChatGPT and Claude alternate on this repo)
 
+### 2026-12-19 — Claude: plan ahead (stop times, arrive by, full saved trips)
+**On branch `plan-ahead`. Not merged to main and not on TestFlight yet; waiting for the owner's go-ahead.**
+- RouteCore: `Schedule` (latest departure, arrivals); `dwell` (seconds per stop) and `deadline` in `Plan`/`FlexibleTrip`. With arrival windows the exact solver runs in reverse (checked against brute force). `estimate.seconds` now includes time at stops when planning for time. `SpokenTiming`/`SpokenClock` read "by 12:45 tomorrow", "leave at 9:30", "for 10 minutes", "a couple minutes at each stop".
+- App: `TripTiming` + `TimingSheet` (When on Home and Your Trip, Change on the route); Arrive By pins the chosen final stop last. Usual stop time in Settings (default 5 min), per stop in its menu or on the route. Directions requests pass `departureDate` for planned trips.
+- `SavedTrip` keeps name, times, minutes, windows, locations, pins and objective (optional fields, old saves load). Opening one re-plans it; a passed time moves to the next day it is still ahead.
+- Voice times come from the deterministic parser, matched by name to Apple Intelligence stops, and are confirmed on the review screen.
+- Privacy policy updated on the branch (planned drive time goes to Apple Maps).
+- 46 tests pass ([core-ci 50455823570](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50455823570)); screenshots 50454577768 and 50455821731 reviewed. `screenshots.yml` takes a `screens` input.
+- Not tested on a real iPhone: spoken times through the microphone, saving and reopening a trip, and whether Apple Maps changes drive times for a future departure.
+- Next: merge, run TestFlight, add the build to Owner Testing and Family.
+
 ### 2026-12-17 (11 pm) — Claude: new TidyRoute icon
 - Owner wanted the Stopsy-style icon (route + map arrow) reworked for the TidyRoute name. Drew three T-route options in the same navy #0B2653 / mint #5CEFD6 / white; owner picked **B**: route starts at a white ring under the T, climbs the stem, turns right into a white map arrow, with a left arm completing the T. Centered (bounding box within 1 px of center).
 - `App/Assets.xcassets/AppIcon.appiconset/Route.png` replaced (1024×1024, RGB, no alpha); `docs/icon.svg` (support site favicon) updated to match.
