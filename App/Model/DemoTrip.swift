@@ -33,6 +33,7 @@ enum DemoTrip {
             gas.item, place("Gas Station", 38.8350, -104.8230).item, place("Gas Station", 38.9100, -104.7700).item,
         ]))
         trip.setEnd(.start)
+        if screen == "editor", let depot = trip.stops.first(where: { $0.name == "Home Depot" }) { trip.setMinutes(20, at: depot) }
         if screen == "editor", let pinned = trip.stops.first(where: { $0.name == "Walmart" }) {
             trip.goLast(pinned)
         }

@@ -456,6 +456,10 @@ final class TripStore {
 
     func minutes(at place: Place) -> Int { stopMinutes[place.id] ?? StopMinutes.usual }
 
+    func minutesBinding(_ place: Place) -> Binding<Int> {
+        Binding(get: { self.minutes(at: place) }, set: { self.setMinutes($0, at: place) })
+    }
+
     func setMinutes(_ minutes: Int, at place: Place) {
         stopMinutes[place.id] = minutes
         retimed()

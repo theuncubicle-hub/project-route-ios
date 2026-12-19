@@ -154,11 +154,11 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Usual time at a stop", selection: $stopMinutes) {
+                Picker("Starting time for new stops", selection: $stopMinutes) {
                     ForEach(StopMinutes.choices(including: stopMinutes), id: \.self) { Text(StopMinutes.label($0)).tag($0) }
                 }
             } footer: {
-                Text("Added to every stop unless you set its own time. Counts toward arrival times and when to leave.")
+                Text("You can change the minutes for each stop right on your trip.")
             }
 
             Section {

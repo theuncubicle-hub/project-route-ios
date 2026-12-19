@@ -125,17 +125,56 @@ struct SaveTripButton: View {
     }
 }
 
-/// Menu for how long to spend at one stop.
-struct StopMinutesPicker: View {
-    @Environment(TripStore.self) private var trip
-    let place: Place
+/// A button showing the time at one stop. Tap it to pick a length or type any number of minutes.
+struct StopMinutesMenu<Title: View>: View {
+    let name: String
+    @Binding var minutes: Int
+    @ViewBuilder let title: () -> Title
+    @State private var typing = false
+    @State private var typed = ""
 
     var body: some View {
-        Picker("Time at This Stop", selection: Binding(get: { trip.minutes(at: place) },
-                                                       set: { trip.setMinutes($0, at: place) })) {
-            ForEach(StopMinutes.choices(including: trip.minutes(at: place)), id: \.self) {
-                Text(StopMinutes.label($0)).tag($0)
+        Menu {
+            Picker("Time at \(name)", selection: $minutes) {
+                ForEach(StopMinutes.choices(including: minutes), id: \.self) { Text(StopMinutes.label($0)).tag($0) }
             }
+            Button("Other…", systemImage: "keyboard") {
+                typed = ""
+                typing = true
+            }
+        } label: {
+            title()
+        }
+        .accessibilityLabel("Time at \(name): \(StopMinutes.label(minutes))")
+        .accessibilityHint("Changes how long you stay")
+        .alert("Time at \(name)", isPresented: $typing) {
+            TextField("Minutes", text: $typed).keyboardType(.numberPad)
+            Button("Set") { if let value = Int(typed) { minutes = min(max(value, 0), 24 * 60) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("How many minutes will you be there?")
+        }
+    }
+}
+
+/// The compact time button on a stop row: "5 min" with a menu arrow.
+struct StopMinutesButton: View {
+    let name: String
+    @Binding var minutes: Int
+
+    var body: some View {
+        StopMinutesMenu(name: name, minutes: $minutes) {
+            HStack(spacing: 4) {
+                Text(minutes == 0 ? "Add time" : Format.duration(Double(minutes) * 60))
+                    .monospacedDigit()
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.accentColor)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }

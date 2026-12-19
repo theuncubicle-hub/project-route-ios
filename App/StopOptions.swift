@@ -13,6 +13,24 @@ struct StopRow: View {
     @State private var choosingLocation = false
 
     var body: some View {
+        HStack(spacing: 10) {
+            options
+            // Nothing follows the final stop, so time there doesn't affect the trip.
+            if !(trip.endKind == .open && (trip.isLast(place) || trip.stops.count == 1)) {
+                StopMinutesButton(name: place.name, minutes: trip.minutesBinding(place))
+            }
+        }
+        .buttonStyle(.borderless)
+        .sheet(isPresented: $choosingLocation) {
+            ChooseLocationSheet(place: place)
+        }
+        .sheet(isPresented: $editingArrival) {
+            ArrivalSheet(place: place)
+                .presentationDetents([.medium])
+        }
+    }
+
+    private var options: some View {
         Menu {
             if trip.stops.count > 1 {
                 let others = trip.stops.filter { $0.id != place.id }
@@ -57,8 +75,6 @@ struct StopRow: View {
             if trip.flexible[place.id] != nil {
                 Button("Choose Location…", systemImage: "mappin.and.ellipse") { choosingLocation = true }
             }
-            StopMinutesPicker(place: place)
-                .pickerStyle(.menu)
             Button(trip.windows[place.id] == nil ? "Arrive By…" : "Change Arrival Time…", systemImage: "clock") {
                 editingArrival = true
             }
@@ -106,11 +122,6 @@ struct StopRow: View {
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(2)
                     }
-                    if trip.minutes(at: place) > 0 && !(trip.isLast(place) && trip.endKind == .open) {
-                        Label(StopMinutes.label(trip.minutes(at: place)) + " here", systemImage: "hourglass")
-                            .font(.footnote)
-                            .foregroundStyle(Color(.secondaryLabel))
-                    }
                     if let window = trip.windows[place.id] {
                         Label("Arrive by \(Format.when(window.latest))", systemImage: "clock")
                             .font(.footnote)
@@ -126,14 +137,7 @@ struct StopRow: View {
             }
             .contentShape(Rectangle())
         }
-        .accessibilityHint("Options for this stop: go before or after another stop, go first or last, time here, arrival time, remove")
-        .sheet(isPresented: $choosingLocation) {
-            ChooseLocationSheet(place: place)
-        }
-        .sheet(isPresented: $editingArrival) {
-            ArrivalSheet(place: place)
-                .presentationDetents([.medium])
-        }
+        .accessibilityHint("Options for this stop: go before or after another stop, go first or last, arrival time, remove")
     }
 }
 

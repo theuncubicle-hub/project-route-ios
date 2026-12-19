@@ -217,12 +217,18 @@ struct VoiceTripSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Choose a different location")
+
+                        if item.place != nil {
+                            StopMinutesButton(name: title(item), minutes: Binding(
+                                get: { item.minutes ?? StopMinutes.usual }, set: { item.minutes = $0 }
+                            ))
+                        }
                     }
                 }
             } header: {
                 Text("Stops I heard")
             } footer: {
-                Text("“Best on route” stops let TidyRoute pick the location that saves the most time. Tap a stop to choose one location instead.")
+                Text("“Best on route” stops let TidyRoute pick the location that saves the most time. Tap a stop to choose one location instead, or tap the minutes to set how long you'll be there.")
             }
 
             if !rules.isEmpty {
@@ -337,7 +343,6 @@ struct VoiceTripSheet: View {
         guard let place = item.place else { return "Tap to search" }
         var parts: [String] = []
         if !item.errand.isEmpty { parts.append(item.errand.prefix(1).uppercased() + item.errand.dropFirst()) }
-        if let minutes = item.minutes { parts.append(StopMinutes.label(minutes) + " there") }
         if let option = item.option {
             parts.append("Best on route · \(option.pool.count) nearby")
             return parts.joined(separator: " · ")

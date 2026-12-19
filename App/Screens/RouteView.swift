@@ -245,9 +245,7 @@ struct RouteView: View {
 
     /// "5 min here · leave 12:09 PM", changeable in place.
     private func stopTime(_ row: TimelineStop, _ place: Place) -> some View {
-        Menu {
-            StopMinutesPicker(place: place)
-        } label: {
+        StopMinutesMenu(name: place.name, minutes: trip.minutesBinding(place)) {
             HStack(spacing: 6) {
                 Image(systemName: "hourglass")
                 Text((row.minutes ?? 0) == 0 ? "Add time here" : "\(StopMinutes.label(row.minutes ?? 0)) here · leave \(Format.time(row.leaves))")
@@ -261,8 +259,7 @@ struct RouteView: View {
             .frame(minHeight: 44, alignment: .top)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Time at \(place.name): \(StopMinutes.label(row.minutes ?? 0)). Leave at \(Format.time(row.leaves))")
-        .accessibilityHint("Changes how long you stay")
+        .accessibilityValue("Leave at \(Format.time(row.leaves))")
     }
 
     /// Apple Maps takes every stop in order on iOS 18.4 and later; earlier versions get the first stop.

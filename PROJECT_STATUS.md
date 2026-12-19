@@ -32,7 +32,7 @@ The first [manual export](https://github.com/theuncubicle-hub/project-route-ios/
 ### 2026-12-19 — Claude: plan ahead (stop times, arrive by, full saved trips)
 **On branch `plan-ahead`. Not merged to main and not on TestFlight yet; waiting for the owner's go-ahead.**
 - RouteCore: `Schedule` (latest departure, arrivals); `dwell` (seconds per stop) and `deadline` in `Plan`/`FlexibleTrip`. With arrival windows the exact solver runs in reverse (checked against brute force). `estimate.seconds` now includes time at stops when planning for time. `SpokenTiming`/`SpokenClock` read "by 12:45 tomorrow", "leave at 9:30", "for 10 minutes", "a couple minutes at each stop".
-- App: `TripTiming` + `TimingSheet` (When on Home and Your Trip, Change on the route); Arrive By pins the chosen final stop last. Usual stop time in Settings (default 5 min), per stop in its menu or on the route. Directions requests pass `departureDate` for planned trips.
+- App: `TripTiming` + `TimingSheet` (When on Home and Your Trip, Change on the route); Arrive By pins the chosen final stop last. Usual stop time in Settings (default 5 min), per stop with a minutes button on every stop row (Your Trip, voice review, route), including a typed amount. Directions requests pass `departureDate` for planned trips.
 - `SavedTrip` keeps name, times, minutes, windows, locations, pins and objective (optional fields, old saves load). Opening one re-plans it; a passed time moves to the next day it is still ahead.
 - Voice times come from the deterministic parser, matched by name to Apple Intelligence stops, and are confirmed on the review screen.
 - Privacy policy updated on the branch (planned drive time goes to Apple Maps).

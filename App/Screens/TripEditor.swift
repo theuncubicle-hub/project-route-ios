@@ -30,8 +30,8 @@ struct TripEditor: View {
                 Text("Stops")
             } footer: {
                 Text(trip.stops.count > 1
-                     ? "Tap a stop to set how long you'll be there or what must come first. We reorder everything else to save you time."
-                     : "Add the places you need to go, in any order. Tap a stop to set how long you'll be there.")
+                     ? "Tap the minutes to set how long you'll be at each stop. Tap a stop to set what must come first. We reorder everything else to save you time."
+                     : "Add the places you need to go, in any order. Tap the minutes to set how long you'll be there.")
             }
 
             Section {
