@@ -54,7 +54,8 @@ final class OrderTests: XCTestCase {
     func testChoosingTheFinalStop() {
         let app = open("end")
         XCTAssertTrue(app.staticTexts["At one of your stops"].waitForExistence(timeout: 30))
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Museum'")).element(boundBy: app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Museum'")).count - 1).tap()
+        let rows = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Museum'")).allElementsBoundByIndex
+        rows.first { $0.isHittable }?.tap()
         XCTAssertTrue(app.buttons["Museum, Final stop"].waitForExistence(timeout: 5))
         XCTAssertEqual(names(app), ["Library", "Movie Theater", "Museum"])
         XCTAssertTrue(app.buttons["Best order"].isSelected)

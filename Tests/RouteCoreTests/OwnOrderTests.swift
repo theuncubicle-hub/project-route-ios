@@ -5,8 +5,15 @@ import RouteCore
 final class OwnOrderTests: XCTestCase {
     private func line(_ count: Int) -> [[Leg]] {
         // Places on a line, entered in a zigzag so the fastest order is never the entered one.
-        let spots = [0.0] + (1...count).map { $0 % 2 == 0 ? Double($0) : Double(count * 2 - $0) }
-        return spots.map { a in spots.map { b in Leg(seconds: abs(a - b) * 60, miles: abs(a - b)) } }
+        var spots: [Double] = [0]
+        for stop in 1...count { spots.append(Double(stop % 2 == 0 ? stop : count * 2 - stop)) }
+        var matrix: [[Leg]] = []
+        for a in spots {
+            var row: [Leg] = []
+            for b in spots { row.append(Leg(seconds: abs(a - b) * 60, miles: abs(a - b))) }
+            matrix.append(row)
+        }
+        return matrix
     }
 
     private func chain(_ count: Int) -> [Int: Int] { Dictionary(uniqueKeysWithValues: (2...count).map { ($0, $0 - 1) }) }
