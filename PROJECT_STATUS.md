@@ -38,7 +38,8 @@ Owner approved: Midnight palette with a darker navy and ivory buttons, four tabs
 - Plan (`HomeView`) now holds the trip itself; `TripEditor` and `StopOptions` are gone. `StopSheet` replaces the stop menu. Manual drag reordering was removed because the optimizer always reorders. Search shows one row per address (`PlaceSearch.onePerAddress`). Choose Location leads with the best three. Voice can go straight to the route.
 - Checked in the simulator: light, dark, and accessibility-extra-large text on iPhone 16 Pro, 16e and 17 Pro. Not yet checked on a real iPhone or with VoiceOver.
 - `screenshots.yml` inputs: `screens`, `device`, `size`.
-- Next: owner go-ahead, merge to main, TestFlight, Owner Testing and Family.
+- **Build 23.1** uploaded from main ([run 50509578600](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50509578600), external-eligible). Not yet added to Owner Testing or Family: no browser was available for App Store Connect.
+- Next: add 23.1 to Owner Testing and Family (submit for beta review); fix the Final stop name cut off on the When screen at the largest text sizes; App Privacy label.
 
 ### 2026-12-19 — Claude: plan ahead (stop times, arrive by, full saved trips)
 **Merged to main on 2026-12-19 with the premium redesign.**
