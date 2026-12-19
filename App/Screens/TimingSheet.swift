@@ -27,7 +27,7 @@ struct TimingSheet: View {
                     }
                     .pickerStyle(.segmented)
                     if mode != .now {
-                        DatePicker(mode == .arrive ? "Be there by" : "Leave at", selection: $date, in: Date()...)
+                        DatePicker(mode == .arrive ? "Arrive by" : "Leave at", selection: $date, in: Date()...)
                     }
                     if picksFinalStop {
                         Picker("Final stop", selection: $finalStop) {

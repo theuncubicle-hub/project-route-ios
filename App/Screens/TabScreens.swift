@@ -24,15 +24,15 @@ struct TripsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(saved.title)
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color(.label))
                         if let upcoming = saved.upcoming {
-                            Label(upcoming, systemImage: "clock")
+                            Text(upcoming)
                                 .font(.subheadline)
                                 .foregroundStyle(Color.accentColor)
                         }
                         Text(Format.stops(saved.stops.count) + " · Saved " + saved.date.formatted(date: .abbreviated, time: .omitted))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(.secondaryLabel))
                     }
                     .padding(.vertical, 2)
                 }

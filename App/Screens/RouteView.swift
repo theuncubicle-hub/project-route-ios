@@ -54,7 +54,7 @@ struct RouteView: View {
         ScrollView {
             VStack(spacing: 0) {
                 RouteMap()
-                    .frame(height: 300)
+                    .frame(height: 260)
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Your Optimized Trip")
@@ -109,6 +109,9 @@ struct RouteView: View {
                 .padding(20)
             }
         }
+        #if DEBUG
+        .defaultScrollAnchor(DemoTrip.screen == "stops" ? .bottom : .top)
+        #endif
         .safeAreaInset(edge: .bottom) {
             Button {
                 startNavigation()
@@ -141,7 +144,7 @@ struct RouteView: View {
                         .font(.title3.bold())
                         .foregroundStyle(Color(.label))
                     if let last = trip.timeline.last {
-                        Text("Arrive at \(last.place.name) at \(Format.time(last.arrival))")
+                        Text(arrival(last))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -178,9 +181,16 @@ struct RouteView: View {
         if trip.lateBy != nil { return "Leave now, but you'll be late" }
         switch trip.timing {
         case .now: return "Leave now"
-        case .leaveAt: return "Leave at " + Format.when(trip.departure)
-        case .arriveBy: return "Leave by " + Format.when(trip.departure)
+        case .leaveAt: return "Leave at " + Format.time(trip.departure)
+        case .arriveBy: return "Leave by " + Format.time(trip.departure)
         }
+    }
+
+    private func arrival(_ last: TimelineStop) -> String {
+        let text = "Arrive at \(last.place.name) at \(Format.time(last.arrival))"
+        guard !Calendar.current.isDateInToday(trip.departure) else { return text }
+        let day = Format.day(trip.departure)
+        return day.prefix(1).uppercased() + day.dropFirst() + " · " + text.prefix(1).lowercased() + text.dropFirst()
     }
 
     private var breakdown: String {
