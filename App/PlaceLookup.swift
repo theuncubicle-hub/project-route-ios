@@ -164,10 +164,10 @@ enum PlaceLookup {
     /// places whose names contain what was said (and neither half is a kind of place, like "donuts").
     static func splitRunTogether(_ query: String, found: Place?, near reference: CLLocation?) async -> [(String, Place, FlexibleStop?)]? {
         let words = query.split(separator: " ").map(String.init)
-        guard words.count >= 2, words.count <= 6 else { return nil }
+        guard words.count >= 2, words.count <= 8 else { return nil }
         if let found {
             let name = Set(keyWords(found.name))
-            let missing = keyWords(query).filter { word in !name.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
+            let missing = keyWords(query).filter { word in !isGeneric(word) && !name.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
             guard !missing.isEmpty else { return nil }
         }
         for cut in 1..<words.count {
@@ -194,7 +194,8 @@ enum PlaceLookup {
 
     private static func matches(_ place: Place, _ said: String) -> Bool {
         let name = Set(keyWords(place.name))
-        return keyWords(said).allSatisfy { word in name.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
+        // "Kingpin bowling alley" is the place Apple Maps calls "King Pin".
+        return keyWords(said).allSatisfy { word in isGeneric(word) || name.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
     }
 
     /// The place to show for a spoken stop, plus its flexible locations if it has several.

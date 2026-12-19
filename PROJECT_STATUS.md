@@ -163,3 +163,4 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - "At a set time" can be marked as the final stop, which then works back to a leave time.
 - Names like "Kingpin Bowling Alley" are no longer split into two stops.
 - New `UITests/` run in the `screens` job of core-ci: real taps and drags on Plan and Your route.
+- "Then finish at X" (owner's 23.1 screenshots) only sets the final stop; it no longer ties X to the stop said before it. "A, B, then C" puts C after both. When the parser and Apple Intelligence hear the same stops, order rules come from the parser.

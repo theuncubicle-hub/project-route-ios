@@ -8,7 +8,7 @@ enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
 
     @MainActor static func seed(_ trip: TripStore) {
-        guard let screen, !["home", "voice", "search", "trips", "routines", "settings"].contains(screen), trip.stops.isEmpty else { return }
+        guard let screen, !["home", "voice", "finish", "search", "trips", "routines", "settings"].contains(screen), trip.stops.isEmpty else { return }
         func place(_ name: String, _ lat: Double, _ lon: Double) -> Place {
             let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
             item.name = name
@@ -64,7 +64,8 @@ enum DemoTrip {
 
     /// Sample sentence for the Plan by Voice screenshot (no microphone in the simulator).
     static var spoken: String {
-        screen == "voice" ? "Stop at Walmart for 10 minutes, then Target, and I need to be at City Hall by 12:45 tomorrow." : ""
+        screen == "finish" ? "I need to go to Walmart, Target and then finish at City Hall by 12:45 PM" :
+            screen == "voice" ? "Stop at Walmart for 10 minutes, then Target, and I need to be at City Hall by 12:45 tomorrow." : ""
     }
 }
 #endif

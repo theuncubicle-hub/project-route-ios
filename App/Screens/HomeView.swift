@@ -426,7 +426,7 @@ struct HomeView: View {
         switch DemoTrip.screen {
         case "stop": editing = trip.stops.first.map { EditedStop(id: $0.id) }
         case "search": adding = .manual
-        case "voice": planningByVoice = true
+        case "voice", "finish": planningByVoice = true
         case "when": timing = true
         case "end": choosing = .end
         case "route", "routeend", "locations": if trip.plan == nil { plan() }

@@ -70,4 +70,26 @@ final class SpokenTripTests: XCTestCase {
         }
         XCTAssertNil(SpokenTrip.parse("Starbucks and Lands' End").finalStop)
     }
+
+    /// The owner's exact words on 23.1. "Then finish at" must not tie the bowling alley to the movies.
+    func testThenFinishAtOnlySetsTheFinalStop() {
+        let spoken = "I need to go to Kingpin bowling alley Rocky Mountain classical Academy and then finish at AMC movie theater by 12:45 PM"
+        let runTogether = SpokenTrip.parse(spoken)
+        XCTAssertEqual(runTogether.stops.last, "AMC movie theater")
+        XCTAssertEqual(runTogether.finalStop, runTogether.stops.count - 1)
+        XCTAssertEqual(runTogether.arriveStop, runTogether.finalStop)
+        XCTAssertTrue(runTogether.rules.isEmpty)
+        XCTAssertFalse(SpokenTrip.saysDelivery(spoken))
+
+        let listed = SpokenTrip.parse("Kingpin bowling alley, Rocky Mountain Classical Academy and then finish at AMC movie theater by 12:45 PM")
+        XCTAssertEqual(listed.stops.count, 3)
+        XCTAssertEqual(listed.finalStop, 2)
+        XCTAssertTrue(listed.rules.isEmpty)
+    }
+
+    func testThenAfterAListComesAfterAllOfIt() {
+        let trip = SpokenTrip.parse("Starbucks, Kingpin and then AMC")
+        XCTAssertEqual(trip.stops, ["Starbucks", "Kingpin", "AMC"])
+        XCTAssertEqual(trip.rules, [SpokenTrip.Rule(first: 0, then: 2), SpokenTrip.Rule(first: 1, then: 2)])
+    }
 }

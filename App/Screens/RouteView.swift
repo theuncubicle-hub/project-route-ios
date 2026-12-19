@@ -386,6 +386,8 @@ struct RouteMap: View {
         }
         .mapStyle(.standard(emphasis: .muted))
         .mapControls { MapCompass() }
+        // Room for the name under the lowest pin.
+        .safeAreaPadding(.bottom, 22)
         .id(trip.timeline.map(\.id))
         .accessibilityLabel("Map of the route")
     }

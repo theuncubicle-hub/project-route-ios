@@ -41,7 +41,7 @@ enum TripUnderstanding {
             var checked = result
             // A plain list of places sets no order, whatever the model thinks.
             if !SpokenTrip.saysOrder(speech) { checked.trip.rules = [] }
-            return timed(checked, from: SpokenTrip.parse(speech))
+            return timed(checked, from: SpokenTrip.parse(speech), delivery: SpokenTrip.saysDelivery(speech))
         }
         #endif
         let trip = SpokenTrip.parse(speech)
@@ -52,7 +52,7 @@ enum TripUnderstanding {
 
     /// Clock times and stop lengths always come from the exact parser, never the language model.
     /// Its stops are matched to the model's by name.
-    private static func timed(_ result: Result, from parsed: SpokenTrip) -> Result {
+    private static func timed(_ result: Result, from parsed: SpokenTrip, delivery: Bool) -> Result {
         var result = result
         func words(_ text: String) -> Set<String> {
             Set(text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)).subtracting(["", "the", "a", "my", "store", "to"])
@@ -67,6 +67,19 @@ enum TripUnderstanding {
         result.trip.leave = parsed.leave
         result.trip.arriveStop = parsed.arriveStop.flatMap(match)
         result.trip.finalStop = parsed.finalStop.flatMap(match)
+        // Order comes from the exact words too when both heard the same stops. The model tends to read
+        // "and then finish at the movies" as "straight from the stop before it".
+        let pairs = parsed.stops.indices.map(match)
+        if parsed.stops.count == result.trip.stops.count, Set(pairs.compactMap { $0 }).count == parsed.stops.count {
+            result.trip.rules = parsed.rules.compactMap { rule in
+                guard let first = pairs[rule.first], let then = pairs[rule.then] else { return nil }
+                return SpokenTrip.Rule(first: first, then: then, backToBack: rule.backToBack)
+            }
+        } else if !delivery {
+            let last = result.trip.finalStop
+            result.trip.rules = result.trip.rules.filter { $0.first != last && $0.then != last }
+                .map { SpokenTrip.Rule(first: $0.first, then: $0.then) }
+        }
         let every = Set(parsed.minutes.values)
         if parsed.minutes.count == parsed.stops.count, every.count == 1, let same = every.first, parsed.stops.count > 1 {
             for index in result.trip.stops.indices { result.trip.minutes[index] = same }

@@ -41,6 +41,11 @@ public struct SpokenTrip: Equatable {
                      options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    /// Whether something is picked up in one place and left at another.
+    public static func saysDelivery(_ speech: String) -> Bool {
+        speech.range(of: #"\b(drop|deliver|bring|give|take (it|them|that))\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Lead-ins that name the final stop, removed before reading the place.
     private static let finalLead = #"^\s*(?:(?:i|we)(?:'ll|'d)?\s+)?(?:(?:want|need|have|like|would like)\s+to\s+)?(?:(?:finally|lastly)\b|(?:end|finish)(?:\s+up)?\s+(?=(?:at|in)\b)|(?:my|the|our)?\s*(?:last|final)\s+stop\s+(?:is|will be|should be|at)\b)\s*"#
 
@@ -65,6 +70,8 @@ public struct SpokenTrip: Equatable {
         var rules = Set<Rule>()
         var pendingLink = Link.none
         var lastPlace: Int?
+        /// Stops listed since the last "then".
+        var group: [Int] = []
         var pickupAt: Int?
         var token = ""
         var minutes: [Int: Int] = [:]
@@ -120,6 +127,11 @@ public struct SpokenTrip: Equatable {
             let addsOnly = [" still ", " also ", " too", " as well"].contains { (" " + lower + " ").contains($0) }
             if let previous = lastPlace, previous != index, !(addsOnly && pendingLink == .then) {
                 switch pendingLink {
+                // "Then finish at the movies" only says which stop is last, not what comes right before it.
+                case .then where isFinal: break
+                // "The bank, Target, then home": after both, whichever of them is second.
+                case .then where group.count > 1:
+                    for earlier in group where earlier != index { rules.insert(Rule(first: earlier, then: index)) }
                 // "Dunkin', then Rocky Mountain Classical" means straight there: back-to-back.
                 case .then: rules.insert(Rule(first: previous, then: index, backToBack: true))
                 // "the bank before Target" only sets the order.
@@ -134,6 +146,8 @@ public struct SpokenTrip: Equatable {
             }
             if isPickup { pickupAt = index }
             if isFinal { finalStop = index }
+            if pendingLink == .then { group = [] }
+            group.append(index)
             lastPlace = index
             pendingLink = .none
         }
