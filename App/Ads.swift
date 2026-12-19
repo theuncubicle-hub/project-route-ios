@@ -68,8 +68,8 @@ struct HomeBanner: View {
             BannerSlot()
                 .frame(width: 320, height: 50)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                .background(.bar)
+                .padding(.vertical, 6)
+                .background(Theme.ground)
                 .accessibilityLabel("Advertisement")
         }
     }

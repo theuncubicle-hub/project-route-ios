@@ -38,14 +38,14 @@ private struct EndpointPicker: ViewModifier {
                                 titleVisibility: .visible,
                                 presenting: choosing) { endpoint in
                 if endpoint == .start {
-                    Button("Current Location") { location.request() }
+                    Button("My current location") { location.request() }
                 } else {
-                    Button("At My Last Stop") { trip.setEnd(.open) }
-                    Button("Back to My Start") { trip.setEnd(.start) }
+                    Button("At my last stop") { trip.setEnd(.open) }
+                    Button("Back to my start") { trip.setEnd(.start) }
                 }
-                Button(home.map { "Home · \($0.name)" } ?? "Home (set it once)") { choose(.home, endpoint) }
-                Button(work.map { "Work · \($0.name)" } ?? "Work (set it once)") { choose(.work, endpoint) }
-                Button("Search for a Place") { search = endpoint == .start ? .start : .end }
+                Button(home.map { "Home, \($0.name)" } ?? "Home (set it once)") { choose(.home, endpoint) }
+                Button(work.map { "Work, \($0.name)" } ?? "Work (set it once)") { choose(.work, endpoint) }
+                Button("Search for a place") { search = endpoint == .start ? .start : .end }
             }
             .sheet(item: $search) { role in
                 PlaceSearch(title: title(role), near: trip.start?.coordinate) { place in
@@ -60,8 +60,8 @@ private struct EndpointPicker: ViewModifier {
                     showLocationProblem = true
                 }
             }
-            .alert("Current Location Unavailable", isPresented: $showLocationProblem) {
-                Button("Search for a Place") { search = .start }
+            .alert("Current location unavailable", isPresented: $showLocationProblem) {
+                Button("Search for a place") { search = .start }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(location.message ?? "")
@@ -95,8 +95,8 @@ private struct EndpointPicker: ViewModifier {
 
     private func title(_ role: EndpointSearch) -> String {
         switch role {
-        case .start: return "Choose Start"
-        case .end: return "Where to End"
+        case .start: return "Choose your start"
+        case .end: return "Choose the end"
         case .setHome: return "Set Home"
         case .setWork: return "Set Work"
         }

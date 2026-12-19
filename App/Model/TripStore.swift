@@ -20,9 +20,9 @@ enum SetupStep {
 
     var action: String {
         switch self {
-        case .start: return "Choose a Start"
-        case .stops: return "Add Your First Stop"
-        case .end: return "Choose Where to End"
+        case .start: return "Choose where you start"
+        case .stops: return "Add your first stop"
+        case .end: return "Choose where to end"
         }
     }
 }
@@ -244,14 +244,6 @@ final class TripStore {
         removeStops(at: IndexSet(integer: index))
     }
 
-    /// Manual reordering is the user's own order; pins are cleared so nothing moves unexpectedly.
-    func moveStops(from source: IndexSet, to destination: Int) {
-        stops.move(fromOffsets: source, toOffset: destination)
-        lockFirst = false
-        lockLast = false
-        edited(replan: true)
-    }
-
     func isFirst(_ place: Place) -> Bool { lockFirst && stops.first?.id == place.id && stops.count > 1 }
     func isLast(_ place: Place) -> Bool { lockLast && stops.last?.id == place.id && stops.count > 1 }
 
@@ -287,6 +279,11 @@ final class TripStore {
     func displayName(_ id: UUID) -> String {
         if let option = flexible[id], !option.locked { return "any " + option.label }
         return stop(id)?.name ?? ""
+    }
+
+    /// What a stop is called on screen: "Any Walmart" until one location is chosen.
+    func title(_ place: Place) -> String {
+        flexible[place.id].map { $0.locked ? place.name : "Any " + $0.label } ?? place.name
     }
 
     /// Stops this one must come after.
@@ -446,9 +443,20 @@ final class TripStore {
         edited(replan: true)
     }
 
+    /// The trip ends at a stop the user pinned last.
+    var endsAtPinnedStop: Bool { endKind == .open && (lockLast || stops.count == 1) && !stops.isEmpty }
+    func isFinal(_ place: Place) -> Bool { endsAtPinnedStop && stops.last?.id == place.id }
+
+    /// No pin, before/after rule or set time: the stop goes wherever is fastest.
+    func isFree(_ place: Place) -> Bool {
+        !isFirst(place) && !isLast(place) && windows[place.id] == nil && !rules.contains { $0.first == place.id || $0.then == place.id }
+    }
+
     func letAppDecide(_ place: Place) {
         if isFirst(place) { lockFirst = false }
         if isLast(place) { lockLast = false }
+        rules.removeAll { $0.first == place.id || $0.then == place.id }
+        windows[place.id] = nil
         edited(replan: true)
     }
 
@@ -481,6 +489,21 @@ final class TripStore {
         if let end { return end }
         if let last = timeline.last { return last.place }
         return lockLast || stops.count == 1 ? stops.last : nil
+    }
+
+    /// Driving, waiting and stops in order, in minutes, for the dial.
+    var dial: [TripDial.Part] {
+        var parts: [TripDial.Part] = []
+        var clock = departure
+        for row in timeline {
+            parts.append(.init(minutes: row.leg.seconds / 60, isStop: false))
+            // Waiting for a set time counts as time at the stop.
+            let wait = row.arrival.timeIntervalSince(clock) - row.leg.seconds
+            let stay = max(wait, 0) / 60 + Double(row.minutes ?? 0)
+            if stay > 0 { parts.append(.init(minutes: stay, isStop: true)) }
+            clock = row.leaves
+        }
+        return parts
     }
 
     var driveSeconds: Double { timeline.reduce(0) { $0 + $1.leg.seconds } }
@@ -638,7 +661,8 @@ final class TripStore {
             lockLast: lockLast,
             objective: objective.rawValue,
             leaves: plan == nil ? nil : departure,
-            arrives: timeline.last?.arrival
+            arrives: timeline.last?.arrival,
+            dial: plan == nil ? nil : dial.map { [$0.minutes, $0.isStop ? 1 : 0] }
         )
     }
 

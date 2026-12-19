@@ -1,20 +1,21 @@
 #if DEBUG
 import MapKit
 
-/// Debug-only sample trip for simulator screenshots. Launch with `-demoScreen home|editor|search|voice|route|locations|planned|stops|timing|trips`.
+/// Debug-only sample trips for simulator screenshots. Launch with `-demoScreen` and one of:
+/// home, plan, stop, when, route, routeend, search, locations, voice, trips, routines, settings.
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
 
     @MainActor static func seed(_ trip: TripStore) {
-        guard screen != nil, trip.stops.isEmpty else { return }
+        guard let screen, !["home", "voice", "search", "trips", "routines", "settings"].contains(screen), trip.stops.isEmpty else { return }
         func place(_ name: String, _ lat: Double, _ lon: Double) -> Place {
             let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
             item.name = name
             return Place(item: item)
         }
         trip.setStart(place("City Hall", 38.8339, -104.8214))
-        if screen == "planned" || screen == "stops" || screen == "timing" {
+        if screen != "locations" {
             // Two pickups, then the movies by 12:45 tomorrow.
             let sam = place("Library", 38.8730, -104.7180), alex = place("Museum", 38.8580, -104.8000)
             let movies = place("Movie Theater", 38.9196, -104.8162)
@@ -33,14 +34,6 @@ enum DemoTrip {
             gas.item, place("Gas Station", 38.8350, -104.8230).item, place("Gas Station", 38.9100, -104.7700).item,
         ]))
         trip.setEnd(.start)
-        if screen == "editor", let depot = trip.stops.first(where: { $0.name == "Home Depot" }) { trip.setMinutes(20, at: depot) }
-        if screen == "editor", let pinned = trip.stops.first(where: { $0.name == "Walmart" }) {
-            trip.goLast(pinned)
-        }
-        if screen == "editor", let costco = trip.stops.first(where: { $0.name == "Costco" }),
-           let depot = trip.stops.first(where: { $0.name == "Home Depot" }) {
-            trip.addRule(first: costco, then: depot)
-        }
     }
 
     private static var tomorrowNoon: Date? {
@@ -48,17 +41,21 @@ enum DemoTrip {
             .flatMap { Calendar.current.date(bySettingHour: 12, minute: 45, second: 0, of: $0) }
     }
 
-    /// Sample saved trips for the Trips screenshot.
-    static func seedTrips() -> Bool {
-        guard screen == "trips", let time = tomorrowNoon else { return false }
-        let spot = SavedPlace(name: "Library", address: nil, latitude: 38.8730, longitude: -104.7180)
+    /// Sample saved trips and routines for screenshots.
+    static func seedSaved() {
+        guard let screen, ["home", "trips", "routines"].contains(screen), let time = tomorrowNoon else { return }
+        func spot(_ name: String) -> SavedPlace { SavedPlace(name: name, address: nil, latitude: 38.8730, longitude: -104.7180) }
         let trips = [
-            SavedTrip(stops: [spot, spot, spot, spot], name: "Saturday errands"),
-            SavedTrip(stops: [spot, spot, spot], name: "Movie with friends", timing: "arrive", timingDate: time,
-                      leaves: time.addingTimeInterval(-3060), arrives: time),
+            SavedTrip(stops: ["Costco", "Home Depot", "Walmart", "Gas"].map(spot), name: "Saturday errands"),
+            SavedTrip(stops: [spot("Library"), spot("Museum"), spot("Movie Theater")], name: "Movie with friends",
+                      timing: "arrive", timingDate: time, leaves: time.addingTimeInterval(-2940), arrives: time,
+                      dial: [[10, 0], [2, 1], [16, 0], [2, 1], [19, 0]]),
+            SavedTrip(stops: [spot("Coffee"), spot("School")], name: "School drop-off"),
         ]
         UserDefaults.standard.set(SavedTrip.encode(trips), forKey: AppSettings.tripsKey)
-        return true
+        UserDefaults.standard.set(true, forKey: AppSettings.learnKey)
+        UserDefaults.standard.set(try? JSONEncoder().encode(["Pharmacy", "Post Office", "Pharmacy", "Post Office"]), forKey: AppSettings.recentKey)
+        UserDefaults.standard.set("Grocery store", forKey: AppSettings.storeKey)
     }
 
     static var query: String { screen == "search" ? "Walmart" : "" }

@@ -62,8 +62,9 @@ struct PlaceSearch: View {
     @State private var note: String?
     @State private var search: MKLocalSearch?
     @State private var started = false
+    @State private var showAll = false
 
-    private var isStop: Bool { title == "Add Stop" }
+    private var isStop: Bool { title == "Add a stop" }
 
     private var reference: CLLocation? {
         if let near { return CLLocation(latitude: near.latitude, longitude: near.longitude) }
@@ -92,55 +93,54 @@ struct PlaceSearch: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHeader(title: title)
+            searchBar
             List {
                 if !results.isEmpty {
                     resultsSection
                 } else {
                     if let note {
-                        Section { Text(note).foregroundStyle(.secondary) }
+                        Section { Text(note).foregroundStyle(Theme.quiet) }.listRowBackground(Theme.surface)
                     }
                     if !matchingRecents.isEmpty {
-                        Section(query.isEmpty ? "Recent" : "Used Before") {
+                        Section {
                             ForEach(matchingRecents, id: \.self) { saved in
                                 Button { choose(Place(saved: saved)) } label: {
-                                    row(saved.name, saved.address ?? "", systemImage: "clock.arrow.circlepath")
+                                    row(saved.name, Format.shortAddress(saved.address ?? ""), systemImage: "clock.arrow.circlepath")
                                 }
                             }
-                        }
+                        } header: { heading(query.isEmpty ? "Recent" : "Used before") }
+                        .listRowBackground(Theme.surface)
                     }
                     if !completer.results.isEmpty && !query.isEmpty {
-                        Section("Suggestions") {
+                        Section {
                             ForEach(completer.results, id: \.self) { completion in
                                 Button { open(completion) } label: {
                                     row(completion.title, completion.subtitle,
                                         systemImage: completion.subtitle.isEmpty ? "magnifyingglass" : "mappin.circle.fill")
                                 }
                             }
-                        }
+                        } header: { heading("Suggestions") }
+                        .listRowBackground(Theme.surface)
                     }
                     if query.isEmpty && isStop && !usualStops.isEmpty {
-                        Section("Your Usual Stops") {
+                        Section {
                             ForEach(usualStops, id: \.self) { name in
                                 Button { runSearch(name) } label: {
                                     row(name, "", systemImage: name == preferredStore ? "star.fill" : "arrow.triangle.2.circlepath")
                                 }
                             }
-                        }
+                        } header: { heading("Your usual stops") }
+                        .listRowBackground(Theme.surface)
                     }
                     if let importSource, query.isEmpty {
                         LocationImport(source: importSource) { runSearch($0) }
                     }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { searchBar }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .themedList()
+            .contentMargins(.top, 8, for: .scrollContent)
             .onChange(of: query) {
                 if query != resultsFor {
                     results = []
@@ -168,48 +168,52 @@ struct PlaceSearch: View {
             }
             .onDisappear { search?.cancel(); voice.stop() }
         }
+        .background(Theme.ground.ignoresSafeArea())
     }
 
     private var searchBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.quiet)
                     .accessibilityHidden(true)
                 TextField("Store, place or address", text: $query)
+                    .foregroundStyle(Theme.ink)
                     .focused($focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .onSubmit { runSearch(query) }
                 if !query.isEmpty {
                     Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.quiet).frame(width: 32, height: 44)
                     }
                     .accessibilityLabel("Clear search")
                 }
                 Button {
                     if voice.active { voice.stop() } else { focused = false; voice.begin() }
                 } label: {
-                    Image(systemName: voice.active ? "stop.circle.fill" : "mic.fill")
+                    Image(systemName: voice.active ? "stop.circle" : "mic")
                         .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 36, height: 36)
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(voice.active ? "Stop listening" : "Speak a place")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            .padding(.vertical, 4)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(focused ? Theme.accent : Theme.line, lineWidth: focused ? 1.5 : 1))
             if voice.active || voice.message != nil || searching {
-                Text(searching ? "Searching…" : (voice.active ? "Listening… say a store or address" : (voice.message ?? "")))
+                Text(searching ? "Searching" : (voice.active ? "Listening. Say a store or address." : (voice.message ?? "")))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.quiet)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.bottom, 8)
     }
 
     private var flexibleOption: FlexibleStop? {
@@ -217,57 +221,106 @@ struct PlaceSearch: View {
         return PlaceLookup.flexibleOption(query: resultsFor, items: results.map(\.item), near: reference, anyOfType: false)
     }
 
-    private var resultsSection: some View {
-        Section {
-            if let option = flexibleOption, let selectFlexible {
+    @ViewBuilder private var resultsSection: some View {
+        if let option = flexibleOption, let selectFlexible {
+            Section {
                 Button {
                     recentPlaces = PlaceBook.adding(Place(item: option.pool[0]).saved, to: recentPlaces)
                     selectFlexible(Place(item: option.pool[0]), option)
                     dismiss()
                 } label: {
-                    row("Any \(option.label)", "Best one on your route · \(option.pool.count) nearby",
-                        systemImage: "sparkle.magnifyingglass")
+                    HStack(spacing: 14) {
+                        Image(systemName: "arrow.turn.up.right")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(Theme.glass)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Any \(option.label)")
+                                .font(Theme.display(20, relativeTo: .title3))
+                                .foregroundStyle(.white)
+                            Text("We pick the one that adds the least time")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.softOnDeep)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.glass)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityHint("TidyRoute picks the location that saves the most time")
             }
-            ForEach(results) { place in
+            .listRowBackground(LinearGradient(colors: [Theme.deepTop, Theme.deep], startPoint: .top, endPoint: .bottom))
+        }
+        Section {
+            ForEach(showAll ? results : Array(results.prefix(5))) { place in
                 Button { choose(place) } label: {
                     HStack {
-                        row(place.name, place.address, systemImage: "mappin.circle.fill")
+                        row(place.name, place.address)
                         if let miles = miles(to: place) {
                             Text(miles)
-                                .font(.footnote)
-                                .foregroundStyle(Color(.secondaryLabel))
+                                .font(Theme.display(16, relativeTo: .body))
+                                .foregroundStyle(Theme.ink)
                                 .monospacedDigit()
                         }
                     }
                 }
                 .accessibilityHint("Adds this location")
             }
+            if !showAll && results.count > 5 {
+                Button("Show \(results.count - 5) more") { showAll = true }
+                    .font(.body.weight(.semibold))
+            }
         } header: {
-            Text(reference == nil ? "Choose the right location" : "Nearest first")
+            heading(reference == nil ? "Choose the right location" : (flexibleOption == nil ? "Nearest first" : "Or choose one, nearest first"))
         } footer: {
             if isStop && resultsFor != preferredStore && results.count > 1 {
-                Button("Remember \u{201C}\(resultsFor)\u{201D} as My Preferred Store") { preferredStore = resultsFor }
-                    .font(.footnote)
+                Button("Make \u{201C}\(resultsFor)\u{201D} my favorite store") { preferredStore = resultsFor }
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
             }
         }
+        .listRowBackground(Theme.surface)
     }
 
-    private func row(_ title: String, _ subtitle: String, systemImage: String) -> some View {
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.quiet).textCase(nil)
+    }
+
+    private func row(_ title: String, _ subtitle: String, systemImage: String? = nil) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 24)
+            if let systemImage {
+                Image(systemName: systemImage).foregroundStyle(Theme.accent).frame(width: 24).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(Color(.label))
+                Text(title).foregroundStyle(Theme.ink)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.footnote).foregroundStyle(Color(.secondaryLabel)).lineLimit(2)
+                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+    }
+
+    /// Apple Maps lists a store's pharmacy, pickup and vision center separately. Keep the first (best match)
+    /// of any places at the same spot whose names start with the same word.
+    static func onePerAddress(_ items: [MKMapItem]) -> [MKMapItem] {
+        func word(_ item: MKMapItem) -> String {
+            (item.name ?? "").lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).first { !$0.isEmpty } ?? ""
+        }
+        var kept: [MKMapItem] = []
+        for item in items {
+            let spot = item.placemark
+            let repeated = kept.contains { other in
+                guard word(other) == word(item), !word(item).isEmpty else { return false }
+                if let a = other.placemark.title, let b = spot.title, a == b { return true }
+                return CLLocation(latitude: other.placemark.coordinate.latitude, longitude: other.placemark.coordinate.longitude)
+                    .distance(from: CLLocation(latitude: spot.coordinate.latitude, longitude: spot.coordinate.longitude)) < 60
+            }
+            if !repeated { kept.append(item) }
+        }
+        return kept
     }
 
     private func miles(to place: Place) -> String? {
@@ -315,7 +368,8 @@ struct PlaceSearch: View {
             do {
                 let response = try await current.start()
                 guard current === search else { return }
-                var places = response.mapItems.map { Place(item: $0) }
+                var places = Self.onePerAddress(response.mapItems).map { Place(item: $0) }
+                showAll = false
                 if let reference {
                     places.sort {
                         reference.distance(from: CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude))

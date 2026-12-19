@@ -8,109 +8,149 @@ struct TimingSheet: View {
     @State private var date = Date()
     @State private var finalStop: UUID?
 
-    private enum Mode: String, CaseIterable, Identifiable {
-        case now = "Leave Now", leave = "Leave At", arrive = "Arrive By"
-        var id: String { rawValue }
-    }
+    private enum Mode: Hashable { case now, leave, arrive }
 
     /// With no separate end, the arrival time applies to a stop the user picks.
     private var picksFinalStop: Bool {
         mode == .arrive && !trip.stops.isEmpty && (trip.endKind == .open || trip.endKind == nil)
     }
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("When", selection: $mode) {
-                        ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    if mode != .now {
-                        DatePicker(mode == .arrive ? "Arrive by" : "Leave at", selection: $date, in: Date()...)
-                    }
-                    if picksFinalStop {
-                        Picker("Final stop", selection: $finalStop) {
-                            ForEach(trip.stops) { Text(trip.displayName($0.id)).tag(Optional($0.id)) }
-                        }
-                    } else if mode == .arrive, trip.endChosen, let end = trip.end {
-                        LabeledContent("Final stop", value: end.name)
-                    }
-                } footer: {
-                    Text(footer)
-                }
-            }
-            .navigationTitle("When")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } }
-            }
-            .onAppear(perform: fill)
-        }
-        .presentationDetents([.medium, .large])
+    private var finalName: String? {
+        if picksFinalStop { return finalStop.map { trip.displayName($0) } }
+        return trip.endChosen ? trip.end?.name : nil
     }
 
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetHeader(title: "When?")
+            ScrollView {
+                VStack(spacing: 16) {
+                    ChoiceBar(options: [(.now, "Leave now"), (.leave, "Leave at"), (.arrive, "Arrive by")], selection: $mode)
+                    if mode != .now { clock }
+                    Text(footer)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.quiet)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+            Button(mode == .now ? "Leave now" : (mode == .leave ? "Set leave time" : "Set arrival time")) { save() }
+                .buttonStyle(MainButtonStyle())
+                .padding(16)
+        }
+        .background(Theme.ground.ignoresSafeArea())
+        .onAppear(perform: fill)
+    }
+
+    private var clock: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 2) {
+                Text(mode == .arrive ? "Be at \(finalName ?? "your last stop") by" : "Leave at")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.center)
+                Text(Format.time(date))
+                    .font(Theme.display(56, .medium, relativeTo: .largeTitle))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .accessibilityElement(children: .combine)
+            DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                .frame(height: 150)
+                .clipped()
+            Theme.line.frame(height: 1)
+            DatePicker("Day", selection: $date, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+            if picksFinalStop {
+                Theme.line.frame(height: 1)
+                HStack {
+                    Text("Final stop").foregroundStyle(Theme.ink)
+                    Spacer()
+                    Picker("Final stop", selection: $finalStop) {
+                        ForEach(trip.stops) { Text(Format.capitalized(trip.displayName($0.id))).tag(Optional($0.id)) }
+                    }
+                    .labelsHidden()
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                .frame(minHeight: 50)
+            }
+        }
+        .card()
+    }
+
+    private var past: Bool { mode != .now && date <= Date() }
+
     private var footer: String {
+        if past { return "That time has passed, so it will be set for tomorrow." }
         switch mode {
-        case .now: return "Times are worked out from the moment you tap Optimize Route."
-        case .leave: return "Shows when you'll reach each stop if you leave at this time."
-        case .arrive: return "TidyRoute works backward from this time, using drive times and the time at each stop, to tell you when to leave. The final stop is always last."
+        case .now: return "Times start when you tap Find the best route."
+        case .leave: return "The route shows when you'll reach each stop."
+        case .arrive: return "The route shows when to leave, counting your drives and the time at each stop."
         }
     }
 
     private func fill() {
-        let soon = Date().addingTimeInterval(3600)
-        date = max(trip.timing.date ?? soon, Date())
+        date = max(trip.timing.date ?? Date().addingTimeInterval(3600), Date())
         switch trip.timing {
         case .now: mode = .now
         case .leaveAt: mode = .leave
         case .arriveBy: mode = .arrive
         }
         #if DEBUG
-        if DemoTrip.screen == "timing" { mode = .arrive }
+        if DemoTrip.screen == "when" { mode = .arrive }
         #endif
         finalStop = (trip.finalPlace.flatMap { trip.stop($0.id) } ?? trip.stops.last)?.id
     }
 
     private func save() {
         // Whole minutes, so "12:45" means 12:45:00.
-        let minute = Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+        var chosen = Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+        if past {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: chosen)
+            chosen = Calendar.current.nextDate(after: Date(), matching: parts, matchingPolicy: .nextTime) ?? chosen
+        }
         switch mode {
         case .now: trip.setTiming(.now)
-        case .leave: trip.setTiming(.leaveAt(minute))
-        case .arrive: trip.setTiming(.arriveBy(minute), finalStop: picksFinalStop ? finalStop : nil)
+        case .leave: trip.setTiming(.leaveAt(chosen))
+        case .arrive: trip.setTiming(.arriveBy(chosen), finalStop: picksFinalStop ? finalStop : nil)
         }
         dismiss()
     }
 }
 
 /// Saves the trip with everything needed to plan it again. Changing a saved trip can update it or make a new one.
-struct SaveTripButton: View {
+private struct SaveTripDialog: ViewModifier {
     @Environment(TripStore.self) private var trip
     @AppStorage(AppSettings.tripsKey) private var savedData = Data()
-    @State private var naming = false
+    @Binding var isPresented: Bool
     @State private var name = ""
 
-    var body: some View {
-        Button(trip.isSaved ? "Saved in Trips" : "Save Trip",
-               systemImage: trip.isSaved ? "checkmark" : "square.and.arrow.down") {
-            name = trip.suggestedName
-            naming = true
-        }
-        .disabled(trip.isSaved || trip.stops.isEmpty)
-        .alert("Save Trip", isPresented: $naming) {
-            TextField("Trip name", text: $name)
-            if let id = existing {
-                Button("Update Saved Trip") { save(id: id) }
-                Button("Save as New Trip") { save(id: UUID()) }
-            } else {
-                Button("Save") { save(id: UUID()) }
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isPresented) { if isPresented { name = trip.suggestedName } }
+            .alert("Save trip", isPresented: $isPresented) {
+                TextField("Trip name", text: $name)
+                if let id = existing {
+                    Button("Update saved trip") { save(id: id) }
+                    Button("Save as new trip") { save(id: UUID()) }
+                } else {
+                    Button("Save") { save(id: UUID()) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Keeps the stops, order, times and time at each stop on this iPhone. Open it any time from Trips.")
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Keeps the stops, order, times and time at each stop on this iPhone. Open it any time from Trips.")
-        }
     }
 
     private var existing: UUID? {
@@ -125,56 +165,8 @@ struct SaveTripButton: View {
     }
 }
 
-/// A button showing the time at one stop. Tap it to pick a length or type any number of minutes.
-struct StopMinutesMenu<Title: View>: View {
-    let name: String
-    @Binding var minutes: Int
-    @ViewBuilder let title: () -> Title
-    @State private var typing = false
-    @State private var typed = ""
-
-    var body: some View {
-        Menu {
-            Picker("Time at \(name)", selection: $minutes) {
-                ForEach(StopMinutes.choices(including: minutes), id: \.self) { Text(StopMinutes.label($0)).tag($0) }
-            }
-            Button("Other…", systemImage: "keyboard") {
-                typed = ""
-                typing = true
-            }
-        } label: {
-            title()
-        }
-        .accessibilityLabel("Time at \(name): \(StopMinutes.label(minutes))")
-        .accessibilityHint("Changes how long you stay")
-        .alert("Time at \(name)", isPresented: $typing) {
-            TextField("Minutes", text: $typed).keyboardType(.numberPad)
-            Button("Set") { if let value = Int(typed) { minutes = min(max(value, 0), 24 * 60) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("How many minutes will you be there?")
-        }
-    }
-}
-
-/// The compact time button on a stop row: "5 min" with a menu arrow.
-struct StopMinutesButton: View {
-    let name: String
-    @Binding var minutes: Int
-
-    var body: some View {
-        StopMinutesMenu(name: name, minutes: $minutes) {
-            HStack(spacing: 4) {
-                Text(minutes == 0 ? "Add time" : Format.duration(Double(minutes) * 60))
-                    .monospacedDigit()
-                Image(systemName: "chevron.up.chevron.down").font(.caption2)
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Color.accentColor)
-            .fixedSize()
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-        }
+extension View {
+    func saveTripDialog(_ isPresented: Binding<Bool>) -> some View {
+        modifier(SaveTripDialog(isPresented: isPresented))
     }
 }

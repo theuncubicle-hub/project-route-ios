@@ -2,127 +2,162 @@ import MapKit
 import RouteCore
 import SwiftUI
 
-/// Every location of a "best on route" stop (every UPS Store near the trip, say), nearest to the start
-/// first, with how much each adds to the whole trip compared with the best one.
+/// Every location of an "any" stop (every UPS Store near the trip, say). The best three come first,
+/// with how much each adds to the whole trip; the rest are one tap away.
 struct ChooseLocationSheet: View {
     let place: Place
     @Environment(TripStore.self) private var trip
     @Environment(\.dismiss) private var dismiss
+    @State private var showAll = false
 
     var body: some View {
         let option = trip.flexible[place.id]
         let choices = trip.locations(for: place)
-        NavigationStack {
-            List {
-                Section {
-                    Button {
-                        trip.useBestLocation(for: place)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "sparkle.magnifyingglass")
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Best on Route")
-                                    .foregroundStyle(Color(.label))
-                                Text("TidyRoute picks the \(option?.label ?? "location") that makes your whole trip fastest.")
-                                    .font(.footnote)
-                                    .foregroundStyle(Color(.secondaryLabel))
+        let best = Self.best(choices)
+        VStack(spacing: 0) {
+            SheetHeader(title: option.map { "Which \($0.label)?" } ?? "Choose a location")
+            ScrollView {
+                VStack(spacing: 14) {
+                    map(best)
+                    VStack(spacing: 10) {
+                        HStack {
+                            SectionTitle("Best for this trip")
+                            if trip.refiningLocations { ProgressView().controlSize(.small) }
+                        }
+                        .padding(.horizontal, 4)
+                        rows(best, locked: option?.locked == true)
+                        Text(trip.plan == nil
+                             ? "Find your route first to see how each one changes your trip."
+                             : "Extra time is for your whole trip, not just the drive there. “About” means an estimate.")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.quiet)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4)
+                        if option?.locked == true {
+                            Button("Let TidyRoute pick the fastest") {
+                                trip.useBestLocation(for: place)
+                                dismiss()
                             }
-                            Spacer()
-                            if option?.locked == false {
-                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                            .buttonStyle(QuietButtonStyle())
+                        }
+                        if choices.count > best.count {
+                            Button {
+                                showAll.toggle()
+                            } label: {
+                                HStack {
+                                    Text(showAll ? "Show fewer" : "See all \(choices.count) nearby")
+                                    Spacer()
+                                    Image(systemName: showAll ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold))
+                                }
+                            }
+                            .buttonStyle(QuietButtonStyle())
+                            if showAll {
+                                Text("Closest to your start first")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.quiet)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 4)
+                                rows(choices, locked: option?.locked == true)
                             }
                         }
                     }
-                    .accessibilityAddTraits(option?.locked == false ? .isSelected : [])
-                }
-
-                Section {
-                    ForEach(choices) { choice in
-                        Button {
-                            trip.useLocation(choice.item, for: place)
-                            dismiss()
-                        } label: {
-                            row(choice, lockedPick: option?.locked == true)
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("\(choices.count) nearby · closest to your start first")
-                        Spacer()
-                        if trip.refiningLocations {
-                            ProgressView().controlSize(.small)
-                        }
-                    }
-                } footer: {
-                    Text(trip.plan == nil
-                         ? "Plan the route to see how each location changes your trip."
-                         : "Times compare your whole trip with the current pick, using Apple Maps drive times. “About” means an estimate.")
-                }
-            }
-            .task { await trip.refineLocations(for: place) }
-            .navigationTitle(option.map { "Choose \($0.label)" } ?? "Choose Location")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
                 }
             }
         }
+        .background(Theme.ground.ignoresSafeArea())
+        .task { await trip.refineLocations(for: place) }
     }
 
-    private func row(_ choice: LocationChoice, lockedPick: Bool) -> some View {
-        let spot = Place(item: choice.item)
-        return HStack(spacing: 12) {
-            Image(systemName: choice.isPick ? "mappin.circle.fill" : "mappin.circle")
-                .foregroundStyle(choice.isPick ? Color.accentColor : Color(.secondaryLabel))
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(spot.name)
-                    .foregroundStyle(Color(.label))
-                if !spot.address.isEmpty {
-                    Text(spot.address)
-                        .font(.footnote)
-                        .foregroundStyle(Color(.secondaryLabel))
-                        .lineLimit(2)
-                }
-                if choice.isPick {
-                    Text(lockedPick ? "Your pick" : "Picked for this trip")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let miles = choice.milesFromStart {
-                    Text(Format.miles(miles))
-                        .font(.footnote)
-                        .foregroundStyle(Color(.secondaryLabel))
-                }
-                if choice.isPick {
-                    Text(lockedPick ? "Chosen" : "Picked")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.green)
-                } else if let extra = choice.extra {
-                    Text(extraText(extra, exact: choice.exact))
-                        .font(.footnote.weight(extra < 0 && choice.exact ? .semibold : .regular))
-                        .foregroundStyle(extra < 0 && choice.exact ? Color.green : Color(.secondaryLabel))
-                }
-            }
-            .monospacedDigit()
+    /// The current pick, then the two that change the trip least.
+    private static func best(_ choices: [LocationChoice]) -> [LocationChoice] {
+        let others = choices.filter { !$0.isPick }.sorted {
+            ($0.extra ?? .infinity, $0.milesFromStart ?? .infinity) < ($1.extra ?? .infinity, $1.milesFromStart ?? .infinity)
         }
+        return Array((choices.filter(\.isPick).prefix(1) + others).prefix(3))
+    }
+
+    private func map(_ best: [LocationChoice]) -> some View {
+        Map(initialPosition: .automatic) {
+            ForEach(Array(trip.routeLines.enumerated()), id: \.offset) { item in
+                MapPolyline(item.element).stroke(Theme.accent, lineWidth: 4)
+            }
+            ForEach(best) { choice in
+                Annotation(choice.item.name ?? "", coordinate: choice.item.placemark.coordinate) {
+                    if choice.isPick {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.onMarker)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Theme.marker))
+                            .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2).padding(-2))
+                    } else {
+                        Circle().strokeBorder(Theme.marker, lineWidth: 3)
+                            .background(Circle().fill(Theme.surface))
+                            .frame(width: 18, height: 18)
+                    }
+                }
+            }
+        }
+        .mapStyle(.standard(emphasis: .muted))
+        .frame(height: 190)
+        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+        .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+        .accessibilityLabel("Map of the best locations")
+    }
+
+    private func rows(_ choices: [LocationChoice], locked: Bool) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(choices) { choice in
+                Button {
+                    trip.useLocation(choice.item, for: place)
+                    dismiss()
+                } label: {
+                    row(choice, locked: locked)
+                        .overlay(alignment: .bottom) { if choice.id != choices.last?.id { Theme.line.frame(height: 1) } }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .card()
+    }
+
+    private func row(_ choice: LocationChoice, locked: Bool) -> some View {
+        let spot = Place(item: choice.item)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(spot.name).font(choice.isPick ? .body.weight(.semibold) : .body).foregroundStyle(Theme.ink)
+                Text([spot.address, choice.milesFromStart.map { Format.miles($0) + " from start" } ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.quiet)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if choice.isPick {
+                Text(locked ? "Your pick" : "Fastest").font(Theme.display(16, relativeTo: .body)).foregroundStyle(Theme.accent)
+                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            } else if let extra = choice.extra {
+                Text(extraText(extra, exact: choice.exact))
+                    .font(Theme.display(16, relativeTo: .body))
+                    .foregroundStyle(extra < 0 && choice.exact ? Theme.accent : Theme.ink)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(choice.isPick ? Theme.accent.opacity(0.08) : .clear)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(choice.isPick ? .isSelected : [])
         .accessibilityHint("Uses this location for the stop")
     }
 
     private func extraText(_ extra: Double, exact: Bool) -> String {
         let about = exact ? "" : "About "
         // An estimate is never trusted to say "faster"; real drive times are fetched for the likeliest ones.
-        if !exact && extra < 60 && trip.objective == .time { return trip.refiningLocations ? "Checking…" : "About the same" }
-        if !exact && extra < 0.1 && trip.objective != .time { return trip.refiningLocations ? "Checking…" : "About the same" }
+        if !exact && extra < 60 && trip.objective == .time { return trip.refiningLocations ? "Checking" : "About the same" }
+        if !exact && extra < 0.1 && trip.objective != .time { return trip.refiningLocations ? "Checking" : "About the same" }
         if trip.objective == .time {
             if abs(extra) < 60 { return "Same time" }
             return about + (extra > 0 ? "+" + Format.duration(extra) : Format.duration(-extra) + " faster")

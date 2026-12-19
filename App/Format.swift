@@ -34,6 +34,14 @@ enum Format {
         return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
+    /// "707 S Eighth St, Colorado Springs" from a full postal line.
+    static func shortAddress(_ full: String) -> String {
+        let parts = full.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.count > 2 ? parts.prefix(2).joined(separator: ", ") : full
+    }
+
+    static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+
     static func stops(_ count: Int) -> String {
         count == 1 ? "1 stop" : "\(count) stops"
     }
@@ -55,6 +63,6 @@ extension Place {
     /// Street address, or empty when only a country is known (for example, a saved coordinate).
     var address: String {
         let title = item.placemark.title ?? ""
-        return title.contains(",") ? title : ""
+        return title.contains(",") ? Format.shortAddress(title) : ""
     }
 }

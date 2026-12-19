@@ -4,6 +4,11 @@ import SwiftUI
 struct ProjectRouteApp: App {
     @State private var trip = TripStore()
 
+    init() {
+        Theme.registerFonts()
+        Theme.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -20,20 +25,28 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack { HomeView() }
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tabItem { Label("Plan", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
                 .tag(Tab.home)
             NavigationStack { TripsView { tab = .home } }
-                .tabItem { Label("Trips", systemImage: "map") }
+                .tabItem { Label("Trips", systemImage: "bookmark") }
                 .tag(Tab.trips)
             NavigationStack { RoutinesView() }
-                .tabItem { Label("Routines", systemImage: "clock.arrow.circlepath") }
+                .tabItem { Label("Routines", systemImage: "clock") }
                 .tag(Tab.routines)
             NavigationStack { SettingsView() }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
                 .tag(Tab.settings)
         }
         #if DEBUG
-        .onAppear { if DemoTrip.seedTrips() { tab = .trips } }
+        .onAppear {
+            DemoTrip.seedSaved()
+            switch DemoTrip.screen {
+            case "trips": tab = .trips
+            case "routines": tab = .routines
+            case "settings": tab = .settings
+            default: break
+            }
+        }
         #endif
     }
 }

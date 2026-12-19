@@ -4,7 +4,13 @@ on:
     inputs:
       screens:
         description: Screens to capture, separated by spaces
-        default: home editor voice route planned stops timing trips
+        default: home plan stop when route routeend search locations voice trips routines settings
+      device:
+        description: Simulator to use
+        default: iPhone 16 Pro
+      size:
+        description: Text size (large is the normal size)
+        default: large
 permissions:
   contents: read
 jobs:
@@ -24,12 +30,16 @@ jobs:
       - name: Capture screens
         env:
           SCREENS: ${{ inputs.screens }}
+          DEVICE: ${{ inputs.device }}
+          SIZE: ${{ inputs.size }}
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/ProjectRoute.app"
-          device=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          device=$(xcrun simctl list devices available | grep -F "    $DEVICE (" | tail -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device"
+          xcrun simctl list devices available | grep -E "^--|iPhone"
+          xcrun simctl ui "$device" content_size "$SIZE"
           xcrun simctl install "$device" "$app"
           mkdir -p shots
           for mode in light dark; do
@@ -37,14 +47,14 @@ jobs:
             for screen in $SCREENS; do
               xcrun simctl terminate "$device" com.theuncubicle.projectroute || true
               xcrun simctl launch "$device" com.theuncubicle.projectroute -demoScreen "$screen"
-              if [[ "$screen" == home || "$screen" == timing || "$screen" == trips ]]; then sleep 8; else sleep 45; fi
+              case "$screen" in route*|locations|voice) sleep 40;; *) sleep 9;; esac
               xcrun simctl io "$device" screenshot "shots/$screen-$mode.png"
             done
           done
       - name: Print small copies into the log
         run: |
           for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 60 -Z 800 "$f" --out "${f%.png}.jpg" >/dev/null
+            sips -s format jpeg -s formatOptions 60 -Z 1000 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "BEGIN_SHOT $(basename "${f%.png}")"
             base64 -b 76 -i "${f%.png}.jpg"
             echo "END_SHOT"

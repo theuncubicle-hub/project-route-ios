@@ -36,6 +36,18 @@ struct SavedTrip: Codable, Identifiable, Hashable {
     /// The planned clock times, for the Trips list.
     var leaves: Date?
     var arrives: Date?
+    /// Driving and stop lengths as [minutes, 1 for a stop], to draw the trip's dial.
+    var dial: [[Double]]?
+
+    var parts: [TripDial.Part] {
+        (dial ?? []).compactMap { $0.count == 2 ? .init(minutes: $0[0], isStop: $0[1] == 1) : nil }
+    }
+
+    /// The first few stops, for a one-line description.
+    var stopNames: String {
+        let names = stops.prefix(4).map(\.name).joined(separator: ", ")
+        return stops.count > 4 ? names + " and \(stops.count - 4) more" : names
+    }
 
     /// The planned times, while they're still ahead.
     var upcoming: String? {
@@ -51,6 +63,11 @@ struct SavedTrip: Codable, Identifiable, Hashable {
         case 1: return stops[0].name
         default: return "\(stops[0].name) to \(stops[stops.count - 1].name)"
         }
+    }
+
+    /// The next planned trip still ahead.
+    static func next(_ data: Data) -> SavedTrip? {
+        load(data).filter { $0.upcoming != nil }.min { ($0.leaves ?? .distantFuture) < ($1.leaves ?? .distantFuture) }
     }
 
     static func load(_ data: Data) -> [SavedTrip] {

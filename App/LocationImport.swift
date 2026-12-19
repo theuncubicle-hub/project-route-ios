@@ -6,7 +6,7 @@ struct LocationImport: View {
     enum Source {
         case calendar, reminders
 
-        var title: String { self == .calendar ? "Today’s Calendar" : "Reminders" }
+        var title: String { self == .calendar ? "Today's calendar" : "Reminders" }
     }
 
     let source: Source
@@ -14,13 +14,13 @@ struct LocationImport: View {
     let choose: (String) -> Void
     @State private var store = EKEventStore()
     @State private var locations: [String] = []
-    @State private var message = "Checking for locations…"
+    @State private var message = "Checking for locations"
     @State private var loaded = false
 
     var body: some View {
         Section {
             if locations.isEmpty {
-                Text(message).font(.footnote).foregroundStyle(.secondary)
+                Text(message).foregroundStyle(Theme.quiet)
             }
             ForEach(locations, id: \.self) { address in
                 Button {
@@ -30,10 +30,11 @@ struct LocationImport: View {
                 }
             }
         } header: {
-            Text(source.title)
+            Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.quiet).textCase(nil)
         } footer: {
-            Text("Choose one to search for it. You pick the exact match before it's added.")
+            Text("Choose one to search for it. You pick the exact match before it's added.").foregroundStyle(Theme.quiet)
         }
+        .listRowBackground(Theme.surface)
         .task {
             guard !loaded else { return }
             loaded = true

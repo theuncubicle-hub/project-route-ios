@@ -1,139 +1,325 @@
 import SwiftUI
 
-/// What opens the place search sheet from Home.
+/// What opens the place search sheet from Plan.
 enum AddSource: String, Identifiable {
-    case voice, manual, calendar, reminders
+    case manual, calendar, reminders
     var id: String { rawValue }
 }
 
+/// The Plan tab: the trip itself, from the first stop to the best route.
 struct HomeView: View {
     @Environment(TripStore.self) private var trip
+    @AppStorage(AppSettings.tripsKey) private var savedData = Data()
     @State private var adding: AddSource?
-    @State private var showEditor = false
     @State private var showRoute = false
     @State private var waitingForPlan = false
     @State private var choosing: Endpoint?
     @State private var planningByVoice = false
     @State private var timing = false
+    @State private var editing: EditedStop?
+    @State private var saving = false
+    @State private var clearing = false
+
+    private struct EditedStop: Identifiable { let id: UUID }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
-                VStack(spacing: 6) {
-                    Text("Plan Your Trip")
-                        .font(.largeTitle.bold())
-                    Text("Say your errands in your own words, or add stops one at a time.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
-                .padding(.top, 8)
-
-                MicButton { planningByVoice = true }
-
-                HStack(spacing: 12) {
-                    ActionTile(title: "Add Stop", systemImage: "plus") { adding = .manual }
-                    ActionTile(title: "From Calendar", systemImage: "calendar") { adding = .calendar }
-                    ActionTile(title: "From Reminders", systemImage: "list.bullet") { adding = .reminders }
-                }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Upcoming Trip")
-                        .font(.title3.bold())
-                    TripCard(choosing: $choosing, timing: $timing) { showEditor = true }
-                    if trip.replanOffer {
-                        ReplanBanner()
-                    }
-                    optimizeButton
-                    if let note = trip.status ?? trip.progress {
-                        Text(note)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .multilineTextAlignment(.center)
-                    }
-                    if trip.plan != nil {
-                        Button("View Optimized Route") { showRoute = true }
-                            .frame(maxWidth: .infinity)
-                    }
-                }
+        // The ad sits under the scrolling page in its own space, so it never covers anything.
+        VStack(spacing: 0) {
+            ScrollView {
+                if trip.stops.isEmpty { empty } else { building }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .scrollBounceBehavior(.basedOnSize)
+            HomeBanner()
         }
-        .background(Color(.systemGroupedBackground))
-        .safeAreaInset(edge: .bottom, spacing: 0) { HomeBanner() }
+        .page()
         .navigationTitle("TidyRoute")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $showEditor) { TripEditor() }
-        .navigationDestination(isPresented: $showRoute) { RouteView() }
-        .sheet(item: $adding) { source in
-            PlaceSearch(title: "Add Stop", autoVoice: source == .voice, importSource: importSource(source),
-                        initialQuery: demoQuery, near: trip.start?.coordinate,
-                        selectFlexible: { trip.addStop($0, flexible: $1) }) { place in
-                trip.addStop(place)
+        .deepBar()
+        .toolbar {
+            if !trip.stops.isEmpty {
+                Menu("More", systemImage: "ellipsis") {
+                    Button(trip.isSaved ? "Saved in Trips" : "Save trip", systemImage: trip.isSaved ? "checkmark" : "bookmark") { saving = true }
+                        .disabled(trip.isSaved)
+                    Button("Clear trip", systemImage: "trash", role: .destructive) { clearing = true }
+                }
             }
         }
+        .confirmationDialog("Clear this trip?", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Clear trip", role: .destructive) { trip.clear() }
+        }
+        .navigationDestination(isPresented: $showRoute) { RouteView() }
+        .sheet(item: $adding) { source in
+            PlaceSearch(title: "Add a stop", importSource: importSource(source),
+                        initialQuery: demoQuery, near: trip.start?.coordinate,
+                        selectFlexible: { trip.addStop($0, flexible: $1) }) { trip.addStop($0) }
+        }
         .sheet(isPresented: $planningByVoice) {
-            VoiceTripSheet(initialText: demoSpoken)
+            VoiceTripSheet(initialText: demoSpoken) { if trip.canPlan { plan() } }
         }
-        .onAppear {
-            #if DEBUG
-            if DemoTrip.screen == "voice" { planningByVoice = true }
-            #endif
+        .sheet(item: $editing) { stop in
+            StopSheet(id: stop.id) {
+                // Let the sheet close before the next one opens.
+                Task { try? await Task.sleep(for: .seconds(0.5)); choosing = .end }
+            }
         }
-        .endpointPicker($choosing)
         .sheet(isPresented: $timing) { TimingSheet() }
-        .onAppear(perform: openSaved)
-        .onChange(of: trip.openRequested) { openSaved() }
-        .alert("Couldn't Build Your Route", isPresented: Binding(
+        .saveTripDialog($saving)
+        .endpointPicker($choosing)
+        .alert("Couldn't build your route", isPresented: Binding(
             get: { trip.failure != nil && !showRoute },
             set: { if !$0 { trip.failure = nil } }
         )) {
-            Button("Try Again") {
-                waitingForPlan = true
-                trip.calculate()
-            }
+            Button("Try again") { plan() }
             Button("OK", role: .cancel) {}
         } message: {
             Text(trip.failure ?? "")
         }
+        .onAppear(perform: openSaved)
+        .onChange(of: trip.openRequested) { openSaved() }
         .onChange(of: trip.plan != nil) { _, ready in
             if ready && waitingForPlan { showRoute = true }
             waitingForPlan = false
         }
-        #if DEBUG
-        .task {
-            DemoTrip.seed(trip)
-            if DemoTrip.screen == "editor" { showEditor = true; return }
-            if DemoTrip.screen == "search" { adding = .manual; return }
-            if DemoTrip.screen == "timing" { timing = true; return }
-            if DemoTrip.screen == "trips" { return }
-            if let screen = DemoTrip.screen, screen != "home", trip.plan == nil {
-                waitingForPlan = true
-                trip.calculate()
-            }
-        }
-        #endif
         .onChange(of: trip.isCalculating) { _, busy in
             if !busy && trip.plan == nil { waitingForPlan = false }
         }
+        #if DEBUG
+        .task { openDemo() }
+        #endif
     }
 
-    /// A trip opened from Trips is planned right away and its route shown.
-    private func openSaved() {
-        guard trip.openRequested else { return }
-        trip.openRequested = false
-        showEditor = false
-        guard trip.canPlan else { showRoute = false; return }
-        waitingForPlan = true
-        trip.calculate()
+    // MARK: Nothing planned
+
+    private var empty: some View {
+        VStack(spacing: 0) {
+            DeepHeader {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Where do you need to be?")
+                        .font(Theme.display(34, relativeTo: .largeTitle))
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.trailing, 60)
+                    Text("Say every stop and when you need to arrive. TidyRoute works out the order and when to leave.")
+                        .foregroundStyle(Theme.softOnDeep)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.trailing, 40)
+                    Button { planningByVoice = true } label: {
+                        Label("Say your trip", systemImage: "mic")
+                            .font(Theme.display(21, relativeTo: .title3))
+                            .frame(minHeight: 46)
+                    }
+                    .buttonStyle(MainButtonStyle(onDeep: true))
+                    .padding(.top, 10)
+                    .accessibilityHint("Say every stop in your own words. You check it before anything is added.")
+                }
+                .padding(.top, 18)
+                .padding(.bottom, 30)
+            }
+            VStack(spacing: 14) {
+                VStack(spacing: 0) {
+                    entry("Type a stop", "magnifyingglass") { adding = .manual }
+                    Theme.line.frame(height: 1)
+                    entry("Pick from today's calendar", "calendar") { adding = .calendar }
+                    Theme.line.frame(height: 1)
+                    entry("Pick from reminders", "list.bullet") { adding = .reminders }
+                }
+                .card()
+                if let next = SavedTrip.next(savedData) {
+                    SectionTitle("Coming up").padding(.top, 6).padding(.leading, 4)
+                    comingUp(next)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 18)
+        }
     }
 
-    private var optimizeButton: some View {
+    private func entry(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: image)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(title).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+                Chevron()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func comingUp(_ saved: SavedTrip) -> some View {
+        Button { trip.load(saved) } label: {
+            HStack(spacing: 16) {
+                if let leaves = saved.leaves {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Leave").font(.subheadline).foregroundStyle(Theme.quiet)
+                        Text(Format.time(leaves))
+                            .font(Theme.display(24, relativeTo: .title2))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.ink)
+                    }
+                    .fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(saved.title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    if let arrives = saved.arrives {
+                        Text(Format.capitalized(Format.day(arrives)) + ", there by " + Format.time(arrives))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.quiet)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Chevron()
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .card()
+        .accessibilityHint("Opens this trip and updates its drive times")
+    }
+
+    // MARK: Building a trip
+
+    private var building: some View {
+        VStack(spacing: 0) {
+            DeepHeader {
+                VStack(spacing: 12) {
+                    HStack {
+                        Text("Your trip")
+                            .font(Theme.display(30, relativeTo: .largeTitle))
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { planningByVoice = true } label: {
+                            Image(systemName: "mic")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(Theme.deep)
+                                .frame(width: 48, height: 48)
+                                .background(LinearGradient(colors: [Theme.ivoryTop, Theme.ivory], startPoint: .top, endPoint: .bottom),
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add stops by voice")
+                    }
+                    whenPanel
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 18)
+            }
+            VStack(spacing: 14) {
+                stops
+                Button { adding = .manual } label: { Label("Add a stop", systemImage: "plus") }
+                    .buttonStyle(QuietButtonStyle())
+                if trip.replanOffer { ReplanBanner() }
+                mainButton
+                Text(trip.status ?? trip.progress ?? "Tap a stop to lock its place in line or change its location.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.quiet)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 8)
+            }
+            .padding(16)
+        }
+    }
+
+    private var whenPanel: some View {
+        Button { timing = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "clock").foregroundStyle(Theme.glass).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(trip.timing.shortLabel).font(.body.weight(.semibold)).foregroundStyle(.white)
+                    Text(whenDetail).font(.subheadline).foregroundStyle(Theme.softOnDeep)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Change").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.glass)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .deepPanel()
+        .accessibilityHint("Leave now, leave at a time, or arrive by a time")
+    }
+
+    private var whenDetail: String {
+        switch trip.timing {
+        case .now: return "Or set when you need to arrive"
+        case .leaveAt(let date): return Format.capitalized(Format.day(date))
+        case .arriveBy(let date):
+            return Format.capitalized(Format.day(date)) + (trip.finalPlace.map { ", at " + $0.name } ?? ", at your last stop")
+        }
+    }
+
+    private var stops: some View {
+        VStack(spacing: 0) {
+            RailRow(mark: .start, above: false, title: trip.start?.name ?? "Where are you starting?",
+                    details: [trip.start == nil ? "Tap to choose" : "Start"], divider: true,
+                    action: { choosing = .start }, hint: "Choose where the trip starts") { Chevron() }
+            ForEach(trip.stops) { place in
+                let last = trip.isFinal(place)
+                RailRow(mark: last ? .end : .stop, below: !last, title: trip.title(place), details: details(place, last),
+                        divider: !last, action: { editing = EditedStop(id: place.id) }, hint: "Time here, order and location") {
+                    if last { Chevron() } else { StopMinutesButton(name: place.name, minutes: trip.minutesBinding(place)) }
+                }
+                .contextMenu {
+                    Button("Remove stop", systemImage: "trash", role: .destructive) { trip.remove(place) }
+                }
+            }
+            if !trip.endsAtPinnedStop {
+                RailRow(mark: .end, below: false, title: endTitle, details: [trip.endChosen ? "End" : "Tap to choose"],
+                        action: { choosing = .end }, hint: "Choose where the trip ends") { Chevron() }
+            }
+        }
+        .padding(.vertical, 4)
+        .card()
+    }
+
+    private var endTitle: String {
+        guard trip.endChosen else { return "Where does the trip end?" }
+        switch trip.endKind {
+        case .open: return "At the last stop"
+        case .start: return "Back to " + (trip.start?.name ?? "start")
+        default: return trip.endValue
+        }
+    }
+
+    private func details(_ place: Place, _ last: Bool) -> [String] {
+        var lines: [String] = []
+        if last { lines.append("Final stop") } else if trip.isFirst(place) { lines.append("First") } else if trip.isLast(place) { lines.append("Last") }
+        for rule in trip.rules {
+            if rule.first == place.id { lines.append((rule.backToBack ? "Right before " : "Sometime before ") + trip.displayName(rule.then)) }
+            if rule.then == place.id { lines.append((rule.backToBack ? "Right after " : "Sometime after ") + trip.displayName(rule.first)) }
+        }
+        if let window = trip.windows[place.id] { lines.append("Arrive by " + Format.when(window.latest)) }
+        if lines.isEmpty {
+            if let option = trip.flexible[place.id], !option.locked {
+                lines.append("The fastest one for your trip")
+            } else if !place.address.isEmpty {
+                lines.append(place.address)
+            }
+        }
+        return lines
+    }
+
+    private var mainButton: some View {
         Button {
             if trip.isCalculating {
                 trip.cancel()
+            } else if trip.plan != nil {
+                showRoute = true
             } else if let step = trip.nextStep {
                 switch step {
                 case .start: choosing = .start
@@ -141,23 +327,44 @@ struct HomeView: View {
                 case .end: choosing = .end
                 }
             } else {
-                waitingForPlan = true
-                trip.calculate()
+                plan()
             }
         } label: {
-            HStack(spacing: 8) {
-                if trip.isCalculating { ProgressView().tint(.white) }
-                Text(trip.isCalculating ? "Cancel" : (trip.nextStep?.action ?? "Optimize Route"))
-                    .font(.headline)
+            HStack(spacing: 10) {
+                if trip.isCalculating {
+                    ProgressView().tint(Theme.brass)
+                    Text("Cancel")
+                } else {
+                    if trip.nextStep == nil { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").accessibilityHidden(true) }
+                    Text(trip.plan != nil ? "See your route" : (trip.nextStep?.action ?? "Find the best route"))
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.roundedRectangle(radius: 14))
-        .controlSize(.large)
-        .accessibilityHint(trip.canPlan ? "Finds the best order for your stops" : "Next step to set up your trip")
+        .buttonStyle(MainButtonStyle())
     }
+
+    private func plan() {
+        waitingForPlan = true
+        trip.calculate()
+    }
+
+    /// A trip opened from Trips is planned right away and its route shown.
+    private func openSaved() {
+        guard trip.openRequested else { return }
+        trip.openRequested = false
+        guard trip.canPlan else { showRoute = false; return }
+        plan()
+    }
+
+    private func importSource(_ source: AddSource) -> LocationImport.Source? {
+        switch source {
+        case .calendar: return .calendar
+        case .reminders: return .reminders
+        case .manual: return nil
+        }
+    }
+
+    // MARK: Screenshots
 
     private var demoSpoken: String {
         #if DEBUG
@@ -175,116 +382,19 @@ struct HomeView: View {
         #endif
     }
 
-    private func importSource(_ source: AddSource) -> LocationImport.Source? {
-        switch source {
-        case .calendar: return .calendar
-        case .reminders: return .reminders
-        default: return nil
+    #if DEBUG
+    private func openDemo() {
+        DemoTrip.seed(trip)
+        switch DemoTrip.screen {
+        case "stop": editing = trip.stops.first.map { EditedStop(id: $0.id) }
+        case "search": adding = .manual
+        case "voice": planningByVoice = true
+        case "when": timing = true
+        case "route", "routeend", "locations": if trip.plan == nil { plan() }
+        default: break
         }
     }
-}
-
-private struct MicButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 10) {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 52, weight: .medium))
-                Text("Tap to Speak")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .foregroundStyle(.white)
-            .frame(width: 168, height: 168)
-            .background(Circle().fill(Color.accentColor))
-            .overlay(Circle().stroke(Color.accentColor.opacity(0.18), lineWidth: 12).padding(-8))
-            .shadow(color: Color.accentColor.opacity(0.3), radius: 16, y: 8)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, 8)
-        .accessibilityLabel("Speak your trip")
-        .accessibilityHint("Say every stop in your own words, like pick up coffee, then drop it off. You review it before anything is added.")
-    }
-}
-
-private struct ActionTile: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(height: 28)
-                Text(title)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-            }
-            .frame(maxWidth: .infinity, minHeight: 84)
-            .padding(.vertical, 10)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Trip setup at a glance: Start, Stops and End, each with a check or "Not set".
-private struct TripCard: View {
-    @Environment(TripStore.self) private var trip
-    @Binding var choosing: Endpoint?
-    @Binding var timing: Bool
-    let editStops: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            row(title: "Start", value: trip.startLabel, done: trip.start != nil) { choosing = .start }
-            Divider().padding(.leading, 52)
-            row(title: "Stops",
-                value: trip.stops.isEmpty ? "None yet" : Format.stops(trip.stops.count),
-                done: !trip.stops.isEmpty, action: editStops)
-            Divider().padding(.leading, 52)
-            row(title: "End", value: trip.endValue, done: trip.endChosen) { choosing = .end }
-            Divider().padding(.leading, 52)
-            row(title: "When", value: trip.timing.label, done: true) { timing = true }
-        }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private func row(title: String, value: String, done: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(done ? Color.green : Color.secondary)
-                    .frame(width: 26)
-                Text(title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundStyle(done ? .secondary : Color.accentColor)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title): \(value)")
-        .accessibilityValue(done ? "Done" : "Not set")
-    }
+    #endif
 }
 
 /// Offered after an edit when the setting is Ask first.
@@ -292,18 +402,20 @@ struct ReplanBanner: View {
     @Environment(TripStore.self) private var trip
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .foregroundStyle(Color.accentColor)
+        HStack(spacing: 8) {
             Text("Your trip changed. Update the route?")
                 .font(.subheadline)
-            Spacer(minLength: 0)
+                .foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button("Later") { trip.replanOffer = false }
                 .font(.subheadline)
+                .frame(minWidth: 44, minHeight: 44)
             Button("Update") { trip.calculate() }
                 .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .card()
     }
 }

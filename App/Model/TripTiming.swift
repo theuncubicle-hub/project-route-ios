@@ -21,6 +21,15 @@ enum TripTiming: Equatable {
         }
     }
 
+    /// "Arrive by 12:45 PM", without the day.
+    var shortLabel: String {
+        switch self {
+        case .now: return "Leave now"
+        case .leaveAt(let date): return "Leave at " + Format.time(date)
+        case .arriveBy(let date): return "Arrive by " + Format.time(date)
+        }
+    }
+
     var kind: String {
         switch self {
         case .now: return "now"

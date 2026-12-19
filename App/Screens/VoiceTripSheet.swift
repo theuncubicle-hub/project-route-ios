@@ -6,6 +6,8 @@ import SwiftUI
 struct VoiceTripSheet: View {
     /// Text to understand right away instead of listening (used for previews and screenshots).
     var initialText = ""
+    /// Runs after the stops are added, to plan the route right away.
+    var done: () -> Void = {}
 
     @Environment(TripStore.self) private var trip
     @Environment(\.dismiss) private var dismiss
@@ -60,7 +62,8 @@ struct VoiceTripSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHeader(title: phase == .review ? "Here's your trip" : "Say your trip", close: close)
             Group {
                 switch phase {
                 case .listening: listening
@@ -68,23 +71,9 @@ struct VoiceTripSheet: View {
                 case .review: review
                 }
             }
-            .navigationTitle("Plan by Voice")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(appending && phase == .listening ? "Back" : "Cancel") {
-                        voice.stop()
-                        if appending && phase == .listening {
-                            appending = false
-                            phase = .review
-                        } else {
-                            dismiss()
-                        }
-                    }
-                }
-            }
+            .frame(maxHeight: .infinity)
             .sheet(isPresented: $addingManually) {
-                PlaceSearch(title: "Add Stop", near: reference?.coordinate,
+                PlaceSearch(title: "Add a stop", near: reference?.coordinate,
                             selectFlexible: { place, option in
                                 heard.append(Heard(query: place.name, errand: "", place: place, option: option))
                             }) { place in
@@ -92,7 +81,7 @@ struct VoiceTripSheet: View {
                 }
             }
             .sheet(item: $changing) { item in
-                PlaceSearch(title: "Choose Stop", initialQuery: item.query, near: reference?.coordinate,
+                PlaceSearch(title: "Choose the place", initialQuery: item.query, near: reference?.coordinate,
                             selectFlexible: { place, option in
                                 if let index = heard.firstIndex(where: { $0.id == item.id }) {
                                     heard[index].place = place
@@ -108,6 +97,7 @@ struct VoiceTripSheet: View {
                 }
             }
         }
+        .background(Theme.ground.ignoresSafeArea())
         .onAppear {
             guard !started else { return }
             started = true
@@ -124,235 +114,251 @@ struct VoiceTripSheet: View {
         .onDisappear { voice.stop() }
     }
 
+    /// Closing while adding more goes back to the stops already heard.
+    private func close() {
+        voice.stop()
+        if appending && phase == .listening {
+            appending = false
+            phase = .review
+        } else {
+            dismiss()
+        }
+    }
+
     // MARK: Listening
 
     private var listening: some View {
-        VStack(spacing: 24) {
-            Spacer(minLength: 12)
-            Button {
-                if voice.active { voice.stop() } else { voice.begin() }
-            } label: {
-                Image(systemName: voice.active ? "waveform" : "mic.fill")
-                    .font(.system(size: 44, weight: .medium))
-                    .symbolEffect(.variableColor.iterative, isActive: voice.active)
-                    .foregroundStyle(.white)
-                    .frame(width: 112, height: 112)
-                    .background(Circle().fill(Color.accentColor))
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 22) {
+                    Button {
+                        if voice.active { voice.stop() } else { voice.begin() }
+                    } label: {
+                        Image(systemName: voice.active ? "waveform" : "mic")
+                            .font(.system(size: 42, weight: .medium))
+                            .symbolEffect(.variableColor.iterative, isActive: voice.active)
+                            .foregroundStyle(voice.active ? Theme.glass : .white)
+                            .frame(width: 116, height: 116)
+                            .background(Circle().fill(LinearGradient(colors: [Theme.deepTop, Theme.deep], startPoint: .top, endPoint: .bottom)))
+                            .overlay(Circle().strokeBorder(voice.active ? Theme.brassEdge : Theme.line, lineWidth: 1.5).padding(-7))
+                            .shadow(color: .black.opacity(0.2), radius: 12, y: 8)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(voice.active ? "Stop listening" : "Start listening")
+                    .padding(.top, 26)
+                    Text(appending ? "Say just the stops to add." : (voice.message ?? "Say every stop, how long you'll be there, and when you need to arrive."))
+                        .foregroundStyle(Theme.quiet)
+                        .multilineTextAlignment(.center)
+                    TextField("Pick up Sam at 12 Main St, then Alex at 40 Oak Ave, and be at the movie theater by 12:45",
+                              text: $text, axis: .vertical)
+                        .lineLimit(3...8)
+                        .foregroundStyle(Theme.ink)
+                        .padding(16)
+                        .card()
+                        .accessibilityLabel("What you said")
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(voice.active ? "Stop listening" : "Start listening")
-
-            Text(appending ? "Say just the stops to add." : (voice.message ?? "Tell me every stop, and what has to happen first."))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            TextField("For example: Grab a coffee at Dunkin', drop it off at the school, then Hobby Lobby and the UPS Store.",
-                      text: $text, axis: .vertical)
-                .lineLimit(3...8)
-                .padding(14)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityLabel("What you said")
-
-            Button {
+            Button("Done") {
                 voice.stop()
                 Task { await understand() }
-            } label: {
-                Text("Done")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.roundedRectangle(radius: 14))
-            .controlSize(.large)
+            .buttonStyle(MainButtonStyle())
             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Spacer()
+            .padding(16)
         }
-        .padding(.horizontal, 20)
-        .background(Color(.systemGroupedBackground))
     }
 
     private var thinking: some View {
         VStack(spacing: 16) {
-            ProgressView()
-            Text("Finding your stops…")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            ProgressView().controlSize(.large)
+            Text("Finding your stops").foregroundStyle(Theme.quiet)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
     }
 
     // MARK: Review
 
     private var review: some View {
-        List {
-            Section {
-                ForEach($heard) { $item in
-                    HStack(spacing: 12) {
-                        Button {
-                            item.keep.toggle()
-                        } label: {
-                            Image(systemName: item.keep ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(item.keep ? Color.accentColor : Color(.tertiaryLabel))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(item.keep ? "Included" : "Not included")
-
-                        Button {
-                            changing = item
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title(item))
-                                    .foregroundStyle(Color(.label))
-                                Text(detail(item))
-                                    .font(.footnote)
-                                    .foregroundStyle(item.place == nil ? Color.accentColor : Color(.secondaryLabel))
-                                    .lineLimit(2)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Choose a different location")
-
-                        if item.place != nil {
-                            StopMinutesButton(name: title(item), minutes: Binding(
-                                get: { item.minutes ?? StopMinutes.usual }, set: { item.minutes = $0 }
-                            ))
-                        }
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    said
+                    if timing != nil { time }
+                    heardStops
+                    if !rules.isEmpty { order }
+                    Button {
+                        appending = true
+                        text = ""
+                        phase = .listening
+                        voice.begin()
+                    } label: { Label("Add something I missed", systemImage: "mic") }
+                        .buttonStyle(QuietButtonStyle())
+                        .accessibilityHint("Keeps these stops and adds what you say next")
+                    HStack {
+                        Button("Type a stop") { addingManually = true }.frame(minHeight: 44)
+                        Spacer()
+                        Button("Start over") { startOver() }.frame(minHeight: 44)
                     }
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    Text(usedAppleIntelligence
+                         ? "Understood with Apple Intelligence on this iPhone. Nothing you said was sent anywhere."
+                         : "Understood on this iPhone with basic matching, so check each stop.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.quiet)
+                        .multilineTextAlignment(.center)
                 }
-            } header: {
-                Text("Stops I heard")
-            } footer: {
-                Text("“Best on route” stops let TidyRoute pick the location that saves the most time. Tap a stop to choose one location instead, or tap the minutes to set how long you'll be there.")
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
+            Button(action: confirm) { Text(addTitle) }
+                .buttonStyle(MainButtonStyle())
+                .disabled(readyCount == 0)
+                .padding(16)
+        }
+    }
 
-            if !rules.isEmpty {
-                Section {
-                    ForEach($rules) { $rule in
-                        Toggle(isOn: $rule.keep) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label(ruleText(rule), systemImage: rule.backToBack ? "link" : "arrow.down")
-                                Button(rule.backToBack ? "Back-to-back · nothing in between" : "Anytime before · other stops can come between") {
-                                    rule.backToBack.toggle()
-                                }
-                                .font(.footnote)
-                                .buttonStyle(.borderless)
-                                .accessibilityHint("Switches between back-to-back and anytime before")
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Order")
-                } footer: {
-                    Text("Everything else is reordered to save you time.")
-                }
-            }
+    private var said: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("You said").font(.subheadline.weight(.medium)).foregroundStyle(Theme.softOnDeep)
+            Text("\u{201C}\(saidBefore)\u{201D}").foregroundStyle(.white)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(LinearGradient(colors: [Theme.deepTop, Theme.deep], startPoint: .top, endPoint: .bottom),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
 
-            if let timing, let date = timing.date {
-                Section {
-                    let arriving = timing.kind == "arrive"
-                    DatePicker(arriving ? "Arrive by" : "Leave at", selection: Binding(
-                        get: { date }, set: { self.timing = TripTiming(kind: timing.kind, date: $0) }
-                    ), in: min(date, Date())...)
+    @ViewBuilder private var time: some View {
+        if let timing, let date = timing.date {
+            let arriving = timing.kind == "arrive"
+            VStack(spacing: 0) {
+                DatePicker(arriving ? "Arrive by" : "Leave at", selection: Binding(
+                    get: { date }, set: { self.timing = TripTiming(kind: timing.kind, date: $0) }
+                ), in: min(date, Date())...)
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                Theme.line.frame(height: 1)
+                HStack {
                     if arriving {
+                        Text("At").foregroundStyle(Theme.ink)
                         Picker("Final stop", selection: $finalStop) {
-                            ForEach(heard.filter { $0.keep && $0.place != nil }) { Text(title($0)).tag(Optional($0.id)) }
+                            ForEach(heard.filter { $0.place != nil }) { Text(title($0)).tag(Optional($0.id)) }
                         }
+                        .labelsHidden()
                     }
-                    Button("Don't Use a Time", role: .destructive) { self.timing = nil }
-                } header: {
-                    Text("Time")
-                } footer: {
-                    Text(timing.kind == "arrive"
-                         ? "The trip ends at this stop. Optimize Route shows when to leave."
-                         : "Optimize Route shows when you reach each stop.")
+                    Spacer()
+                    Button("No set time") { self.timing = nil }.font(.subheadline.weight(.semibold))
                 }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
             }
+            .card()
+        }
+    }
 
-            Section {
-                Button("Add More by Voice", systemImage: "mic.badge.plus") {
-                    appending = true
-                    text = ""
-                    phase = .listening
-                    voice.begin()
+    private var heardStops: some View {
+        VStack(spacing: 0) {
+            ForEach($heard) { $item in
+                let final = timing?.kind == "arrive" && item.id == finalStop
+                HStack(spacing: 10) {
+                    Menu {
+                        Button("Choose a different place", systemImage: "mappin.and.ellipse") { changing = item }
+                        Button("Remove", systemImage: "trash", role: .destructive) { remove(item.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.place == nil ? "questionmark.circle" : (final ? "flag.checkered" : "mappin.circle"))
+                                .font(.title3)
+                                .foregroundStyle(item.place == nil ? Theme.danger : Theme.accent)
+                                .frame(width: 26)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title(item)).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                                Text(final ? "Final stop" : detail(item)).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(2)
+                            }
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("Choose a different place or remove it")
+                    if item.place != nil && !final {
+                        StopMinutesButton(name: title(item), minutes: Binding(
+                            get: { item.minutes ?? StopMinutes.usual }, set: { item.minutes = $0 }
+                        ))
+                    }
                 }
-                .accessibilityHint("Keeps these stops and adds what you say next")
-                Button("Add a Stop", systemImage: "plus.circle") { addingManually = true }
-                    .accessibilityHint("Search for a place to add")
-            } footer: {
-                Text("Missed one? Say just the missing stops, or type one in.")
-            }
-
-            Section {
-                Text(saidBefore).foregroundStyle(.secondary)
-                Button("Start Over", systemImage: "arrow.counterclockwise") {
-                    heard = []
-                    rules = []
-                    text = ""
-                    saidBefore = ""
-                    timing = nil
-                    finalStop = nil
-                    appending = false
-                    phase = .listening
-                    voice.begin()
-                }
-            } header: {
-                Text("What you said")
-            } footer: {
-                Text(usedAppleIntelligence
-                     ? "Understood with Apple Intelligence on this iPhone. Nothing was sent anywhere."
-                     : "Understood with basic voice matching on this iPhone. Check each stop.")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 60)
+                .overlay(alignment: .bottom) { if item.id != heard.last?.id { Theme.line.frame(height: 1) } }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            Button {
-                confirm()
-            } label: {
-                Text(addTitle)
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+        .card()
+    }
+
+    private var order: some View {
+        VStack(spacing: 0) {
+            ForEach($rules) { $rule in
+                Toggle(isOn: $rule.keep) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ruleText(rule)).foregroundStyle(Theme.ink)
+                        Button(rule.backToBack ? "Nothing in between" : "Other stops can come between") { rule.backToBack.toggle() }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 30)
+                            .accessibilityHint("Switches whether other stops can come between")
+                    }
+                }
+                .tint(Theme.accent)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .overlay(alignment: .bottom) { if rule.id != rules.last?.id { Theme.line.frame(height: 1) } }
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.roundedRectangle(radius: 14))
-            .controlSize(.large)
-            .disabled(readyCount == 0)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .background(.bar)
         }
+        .card()
+    }
+
+    private func remove(_ id: UUID) {
+        heard.removeAll { $0.id == id }
+        rules.removeAll { $0.first == id || $0.then == id }
+        if finalStop == id { finalStop = heard.last { $0.place != nil }?.id }
+    }
+
+    private func startOver() {
+        heard = []
+        rules = []
+        text = ""
+        saidBefore = ""
+        timing = nil
+        finalStop = nil
+        appending = false
+        phase = .listening
+        voice.begin()
     }
 
     private var readyCount: Int { heard.filter { $0.keep && $0.place != nil }.count }
 
     private var addTitle: String {
-        readyCount == 1 ? "Add 1 Stop" : "Add \(readyCount) Stops"
+        let endKnown = trip.endChosen || timing?.kind == "arrive"
+        if trip.start != nil && endKnown { return "Find the best route" }
+        return readyCount == 1 ? "Add 1 stop" : "Add \(readyCount) stops"
     }
 
     private func title(_ item: Heard) -> String {
         if let option = item.option { return "Any " + option.label }
-        return item.place?.name ?? "“\(item.query)” not found"
+        return item.place?.name ?? "\u{201C}\(item.query)\u{201D} not found"
     }
 
     private func detail(_ item: Heard) -> String {
-        guard let place = item.place else { return "Tap to search" }
-        var parts: [String] = []
-        if !item.errand.isEmpty { parts.append(item.errand.prefix(1).uppercased() + item.errand.dropFirst()) }
-        if let option = item.option {
-            parts.append("Best on route · \(option.pool.count) nearby")
-            return parts.joined(separator: " · ")
-        }
-        if !place.address.isEmpty { parts.append(place.address) }
-        if let reference {
-            let miles = reference.distance(from: CLLocation(latitude: place.coordinate.latitude, longitude: place.coordinate.longitude)) / 1609.344
-            parts.append(Format.miles(miles))
-        }
-        return parts.joined(separator: " · ")
+        guard let place = item.place else { return "Tap to search for it" }
+        if let option = item.option { return "The fastest of \(option.pool.count) nearby" }
+        if !place.address.isEmpty { return place.address }
+        return item.errand.isEmpty ? "Tap to change" : Format.capitalized(item.errand)
     }
 
     private func ruleText(_ rule: PickedRule) -> String {
@@ -369,7 +375,7 @@ struct VoiceTripSheet: View {
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return }
         phase = .thinking
-        saidBefore = appending && !saidBefore.isEmpty ? saidBefore + " · " + spoken : spoken
+        saidBefore = appending && !saidBefore.isEmpty ? saidBefore + " " + spoken : spoken
         let result = await TripUnderstanding.understand(spoken)
         usedAppleIntelligence = usedAppleIntelligence || result.usedAppleIntelligence
         var items = result.trip.stops.enumerated().map { index, query in
@@ -457,5 +463,6 @@ struct VoiceTripSheet: View {
             }
         }
         dismiss()
+        done()
     }
 }
