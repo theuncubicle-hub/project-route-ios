@@ -427,7 +427,7 @@ struct TripDial: View {
         Canvas { context, size in
             var x: CGFloat = 0
             for part in parts where part.minutes > 0 {
-                let width = size.width * part.minutes / total
+                let width: CGFloat = size.width * CGFloat(part.minutes / total)
                 let height: CGFloat = part.isStop ? 7 : 5
                 let bar = CGRect(x: x + (x > 0 ? 1 : 0), y: (7 - height) / 2, width: max(width - (x > 0 ? 2 : 1), 1.5), height: height)
                 context.fill(Path(roundedRect: bar, cornerRadius: 2), with: .color(part.isStop ? Theme.brass : Theme.glass))
@@ -436,7 +436,8 @@ struct TripDial: View {
             let step = Self.step(for: total)
             for index in 0...Int(total / step) {
                 let major = index % 6 == 0
-                let at = min(max(size.width * Double(index) * step / total, 0.5), size.width - 0.5)
+                let spot: CGFloat = size.width * CGFloat(Double(index) * step / total)
+                let at: CGFloat = min(max(spot, 0.5), size.width - 0.5)
                 var tick = Path()
                 tick.move(to: CGPoint(x: at, y: 12))
                 tick.addLine(to: CGPoint(x: at, y: major ? 19 : 16))
