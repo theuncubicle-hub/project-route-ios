@@ -101,7 +101,7 @@ final class FlexibleRouteTests: XCTestCase {
     private static func coffeeLeg(_ i: Int, _ j: Int) -> Leg {
         let legs: [[Int]: (Double, Double)] = [
             [0, 1]: (9, 4.5), [1, 2]: (14.5, 7.6), [2, 3]: (13, 5.2), [3, 7]: (13.6, 6.4), [0, 2]: (10, 4.2),
-            [0, 4]: (3, 0.8), [1, 4]: (7, 4.2), [2, 4]: (8, 3.6), [3, 5]: (13.6, 6.4), [5, 7]: (0.6, 0.2),
+            [0, 4]: (3, 0.8), [1, 4]: (7.3, 4.2), [2, 4]: (8, 3.6), [3, 5]: (13.6, 6.4), [5, 7]: (0.6, 0.2),
         ]
         if i == 6 || j == 6 { return Leg(seconds: 40 * 60, miles: 30) }
         let (minutes, miles) = legs[[min(i, j), max(i, j)]] ?? (25, 14)
