@@ -30,7 +30,7 @@ final class DriveTests: XCTestCase {
         let start = app.buttons["Start driving"]
         XCTAssertFalse(start.isEnabled, "the terms must be accepted first")
         snap("drive-safety")
-        app.buttons["I understand and accept the terms"].tap()
+        app.descendants(matching: .any)["I understand and accept the terms"].firstMatch.tap()
         XCTAssertTrue(start.isEnabled)
         start.tap()
         XCTAssertTrue(turnCard(app).waitForExistence(timeout: 60))
@@ -46,6 +46,11 @@ final class DriveTests: XCTestCase {
         sleep(3)
         snap("drive-whole")
         app.buttons["Follow my car"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(4)
+        snap("drive-sideways")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
         app.buttons["I'm here"].tap()
         XCTAssertTrue(app.staticTexts["You're at Library"].waitForExistence(timeout: 10))
         app.buttons["Go to Movie Theater"].tap()

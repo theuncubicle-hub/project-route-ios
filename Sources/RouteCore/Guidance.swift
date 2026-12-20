@@ -124,7 +124,7 @@ public struct Announcer {
         guard stage.rawValue > said.rawValue else { return nil }
         said = stage
         // Two notices a few seconds apart are only chatter.
-        if stage == .near, saidAt - left < max(pace * 14, 180) { return nil }
+        if stage == .near, saidAt - left < max(pace * 20, 200) { return nil }
         saidAt = left
         let words = Self.words(step, stop: stop)
         if stage == .now {

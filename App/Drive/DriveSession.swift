@@ -94,7 +94,7 @@ final class DriveSession: NSObject, Identifiable, @preconcurrency CLLocationMana
         ownOrder = trip.ownOrder
         rules = trip.rules
         windows = trip.windows
-        if case .arriveBy(let date) = trip.timing, date > Date() { deadline = date } else { deadline = nil }
+        if case .arriveBy(let date) = trip.timing, date > Date(), date.timeIntervalSinceNow < 12 * 3600 { deadline = date } else { deadline = nil }
         super.init()
         for (a, b) in zip(rows, rows.dropFirst()) { legs[Self.key(a.place.id, b.place.id)] = b.leg.seconds }
         roads.avoid = trip.avoid
@@ -546,7 +546,7 @@ import SwiftUI
 /// `-demoWrongTurn YES` leaves the road once, to test finding a new way.
 @MainActor
 final class DriveDemo {
-    static var on: Bool { UserDefaults.standard.bool(forKey: "demoDrive") }
+    static var on: Bool { UserDefaults.standard.bool(forKey: "demoDrive") || DemoTrip.driveScreen != nil }
     /// The session being shown, so the fake car can follow its road.
     static weak var session: DriveSession?
     var paused = false
@@ -554,7 +554,7 @@ final class DriveDemo {
     private var strayed = 0
     private let strays = UserDefaults.standard.bool(forKey: "demoWrongTurn")
     /// Meters per tick. `-demoPace` slows it down for screenshots.
-    private let pace = UserDefaults.standard.object(forKey: "demoPace") == nil ? 60.0 : UserDefaults.standard.double(forKey: "demoPace")
+    private let pace = DemoTrip.driveScreen != nil ? 4 : UserDefaults.standard.object(forKey: "demoPace") == nil ? 60.0 : UserDefaults.standard.double(forKey: "demoPace")
 
     init(_ start: CLLocationCoordinate2D) { here = start }
 

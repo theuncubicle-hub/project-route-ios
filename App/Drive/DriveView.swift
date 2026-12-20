@@ -251,12 +251,17 @@ private struct DriveMap: View {
             // Keeps the car low, with more road ahead than behind.
             .safeAreaPadding(.top, 150)
             .onMapCameraChange(frequency: .continuous) { change in
-                if following { middle = reader.convert(change.camera.centerCoordinate, to: .local) }
+                if following { middle = reader.convert(change.camera.centerCoordinate, to: .global) }
             }
             .overlay(alignment: .topLeading) {
-                if following, session.spot != nil, let middle {
-                    CarIcon(style: car).position(middle).allowsHitTesting(false)
+                // Measured on the whole screen, since the map and this layer start at different heights.
+                GeometryReader { box in
+                    let corner = box.frame(in: .global).origin
+                    if following, session.spot != nil, let middle {
+                        CarIcon(style: car).position(x: middle.x - corner.x, y: middle.y - corner.y)
+                    }
                 }
+                .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomLeading) { if session.car != nil { speed.padding(12).padding(.bottom, 20) } }

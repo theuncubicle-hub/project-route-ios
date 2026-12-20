@@ -477,7 +477,7 @@ struct HomeView: View {
         case "voice", "finish": planningByVoice = true
         case "when": timing = true
         case "end": choosing = .end
-        case "route", "routeend", "locations", "avoid", "alert", "close", "routeclose": if trip.plan == nil { plan() }
+        case "route", "routeend", "locations", "avoid", "alert", "close", "routeclose", "drive", "driveoffer", "drivestops": if trip.plan == nil { plan() }
         default: break
         }
     }

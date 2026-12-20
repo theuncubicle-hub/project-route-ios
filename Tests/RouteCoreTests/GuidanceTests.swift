@@ -67,6 +67,7 @@ final class GuidanceTests: XCTestCase {
             "In a quarter mile, take exit 150 onto North Academy Boulevard.",
             "Take exit 150 onto North Academy Boulevard.",
             "In a quarter mile, turn right onto North Academy Boulevard toward Voyager Parkway North.",
+            "In 800 feet, turn right onto North Academy Boulevard toward Voyager Parkway North.",
             "Turn right onto North Academy Boulevard toward Voyager Parkway North.",
             "In a quarter mile, arrive at Library.",
             "Library is just ahead.",
