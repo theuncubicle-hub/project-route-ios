@@ -91,6 +91,8 @@ public struct Announcer {
     private enum Stage: Int { case none, far, near, now }
     private var turn = -1
     private var said = Stage.none
+    /// Meters left when this turn was last mentioned.
+    private var saidAt = Double.infinity
 
     public init() {}
 
@@ -104,6 +106,7 @@ public struct Announcer {
         if new {
             turn = index
             said = .none
+            saidAt = .infinity
         }
         let step = turns[index]
         let left = step.at - along
@@ -120,9 +123,12 @@ public struct Announcer {
         }
         guard stage.rawValue > said.rawValue else { return nil }
         said = stage
+        // Two notices a few seconds apart are only chatter.
+        if stage == .near, saidAt - left < max(pace * 14, 180) { return nil }
+        saidAt = left
         let words = Self.words(step, stop: stop)
         if stage == .now {
-            if step.kind == .arrive { return Self.capitalized(words) + "." }
+            if step.kind == .arrive { return stop + " is just ahead." }
             if turns.indices.contains(index + 1), turns[index + 1].at - step.at < 160 {
                 return Self.capitalized(words) + ", then " + Self.words(turns[index + 1], stop: stop) + "."
             }
@@ -158,7 +164,7 @@ public enum Speakable {
             // "St Vrain" is a saint; "Bijou St" is a street.
             if key == "st" {
                 let next = parts.indices.contains(index + 1) ? parts[index + 1] : ""
-                let saint = trail.isEmpty && next.first?.isUppercase == true && (index == 0 || parts[index - 1].first?.isLowercase == true)
+                let saint = trail.isEmpty && next.first?.isUppercase == true && (index == 0 || parts[index - 1].first?.isLowercase == true || parts[index - 1].count <= 2)
                 return (saint ? "Saint" : "Street") + trail
             }
             // "Dr Martin" is a doctor; "Barraport Dr" is a drive.

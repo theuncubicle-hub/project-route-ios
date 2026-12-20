@@ -58,21 +58,18 @@ final class GuidanceTests: XCTestCase {
         }
         XCTAssertEqual(said, [
             "In a quarter mile, turn left onto East Bijou Street.",
-            "In 700 feet, turn left onto East Bijou Street.",
             "Turn left onto East Bijou Street.",
             "In half a mile, turn right to merge onto I 25 North.",
-            "In 800 feet, turn right to merge onto I 25 North.",
+            "In 700 feet, turn right to merge onto I 25 North.",
             "Turn right to merge onto I 25 North.",
             "Continue for 8 miles.",
             "In 1 mile, take exit 150 onto North Academy Boulevard.",
             "In a quarter mile, take exit 150 onto North Academy Boulevard.",
             "Take exit 150 onto North Academy Boulevard.",
             "In a quarter mile, turn right onto North Academy Boulevard toward Voyager Parkway North.",
-            "In 800 feet, turn right onto North Academy Boulevard toward Voyager Parkway North.",
             "Turn right onto North Academy Boulevard toward Voyager Parkway North.",
             "In a quarter mile, arrive at Library.",
-            "In 700 feet, arrive at Library.",
-            "Arrive at Library.",
+            "Library is just ahead.",
         ])
     }
 
