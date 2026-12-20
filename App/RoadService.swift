@@ -45,6 +45,11 @@ final class RoadService {
 
     func clearFailure() { lastFailure = nil }
 
+    /// Whether this many lookups fit under Apple's limit without a pause.
+    func hasRoom(for count: Int) -> Bool {
+        recent.filter { Date().timeIntervalSince($0) < 60 }.count + count <= perMinute
+    }
+
     private static func key(_ item: MKMapItem) -> String {
         let c = item.placemark.coordinate
         return String(format: "%.5f,%.5f", c.latitude, c.longitude)

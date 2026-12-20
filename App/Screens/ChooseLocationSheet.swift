@@ -34,7 +34,7 @@ struct ChooseLocationSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4)
                         if option?.locked == true {
-                            Button("Let TidyRoute pick the fastest") {
+                            Button("Let TidyRoute pick") {
                                 trip.useBestLocation(for: place)
                                 dismiss()
                             }
@@ -135,7 +135,7 @@ struct ChooseLocationSheet: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             if choice.isPick {
-                Text(locked ? "Your pick" : "Fastest").font(Theme.display(16, relativeTo: .body)).foregroundStyle(Theme.accent)
+                Text(locked ? "Your pick" : trip.objective == .time ? "Fastest" : "Shortest").font(Theme.display(16, relativeTo: .body)).foregroundStyle(Theme.accent)
                 Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.accent).accessibilityHidden(true)
             } else if let extra = choice.extra {
                 Text(extraText(extra, exact: choice.exact))

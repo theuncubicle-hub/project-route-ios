@@ -228,7 +228,7 @@ struct StopSheet: View {
                 if let option {
                     Button { choosingLocation = true } label: {
                         place2("Change location",
-                               option.locked || trip.plan != nil ? (place.address.isEmpty ? place.name : place.address) : "The fastest one for your trip")
+                               option.locked || trip.plan != nil ? (place.address.isEmpty ? place.name : place.address) : "The best one for your trip")
                     }
                     .buttonStyle(.plain)
                 } else {

@@ -32,6 +32,7 @@ struct RouteView: View {
         .sheet(item: $demoLocations) { ChooseLocationSheet(place: $0) }
         .saveTripDialog($saving)
         .sheet(isPresented: $avoiding) { AvoidSheet() }
+        .sheet(item: Binding(get: { trip.question }, set: { trip.question = $0 })) { CloseCallSheet(choice: $0) }
         .task { await LeaveAlerts.shared.refresh() }
         #if DEBUG
         .task {
@@ -289,6 +290,9 @@ struct RouteView: View {
                     drive(row, hidden: dragging || trip.isRefreshing)
                     stopRow(row, number: index + 1, last: trip.end == nil && index == moving.count - 1,
                             handle: moving.count > 1 ? handle : nil)
+                    if let choice = trip.closeChoices[row.place.id], let other = choice.runnerUp, !trip.isRefreshing {
+                        switchRow(choice, other, last: trip.end == nil && index == moving.count - 1)
+                    }
                 }
             }
             if let end = trip.timeline.last, end.number == nil {
@@ -342,7 +346,35 @@ struct RouteView: View {
         let text = (row.minutes ?? 0) > 0
             ? (row.arrival..<row.leaves).formatted(date: .omitted, time: .shortened)
             : "Arrive " + Format.time(row.arrival)
-        return [text] + (trip.flexible[row.place.id]?.locked == false ? ["Fastest location for this trip"] : [])
+        return [text] + (trip.flexible[row.place.id]?.locked == false ? [trip.objective == .time ? "Fastest location for this trip" : "Shortest location for this trip"] : [])
+    }
+
+    /// Another location of the same chain that suits the trip about as well.
+    private func switchRow(_ choice: CloseChoice, _ other: CloseChoice.Option, last: Bool) -> some View {
+        HStack(spacing: 12) {
+            RouteRail(mark: .none, below: !last)
+            HStack(spacing: 10) {
+                Text(other.sentence(choice.label, trip.objective))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.quiet)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { trip.choose(other, for: choice.id) } label: {
+                    Text("Switch")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch to the \(choice.label) \(other.street.map { "on " + $0 } ?? "that is stop \(other.position)")")
+            }
+            .padding(.bottom, 6)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 14)
+        .opacity(dragging ? 0 : 1)
     }
 
     private func drive(_ row: TimelineStop, hidden: Bool) -> some View {

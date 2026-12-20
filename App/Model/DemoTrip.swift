@@ -2,7 +2,7 @@
 import MapKit
 
 /// Debug-only sample trips for simulator screenshots. Launch with `-demoScreen` and one of:
-/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings, calendar, avoid, alert.
+/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings, calendar, avoid, alert, close.
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
@@ -19,6 +19,17 @@ enum DemoTrip {
             // Up Interstate 25 and back, so avoiding highways makes a real difference.
             trip.addStop(place("North Shop", 38.9620, -104.7950))
             trip.setEnd(.start)
+            return
+        }
+        if screen == "close" {
+            // Any Starbucks, with real ones by the start, along the way and beside the last stop.
+            let coffee = place("Starbucks", 38.8316, -104.8232)
+            trip.addStop(place("Library", 38.8730, -104.7180))
+            trip.addStop(coffee, flexible: FlexibleStop(label: "Starbucks", pool: [coffee.item, place("Starbucks", 38.9339, -104.7955).item]))
+            let movies = place("Movie Theater", 38.9365, -104.7950)
+            trip.addStop(movies)
+            trip.setEnd(.open)
+            if let time = tomorrowNoon { trip.setTiming(.arriveBy(time), finalStop: movies.id) }
             return
         }
         if screen != "locations" {

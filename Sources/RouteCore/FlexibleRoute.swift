@@ -100,7 +100,9 @@ public enum FlexibleRoute {
 
     /// Narrows each "any location" stop to the `keep` locations that make the whole trip cheapest,
     /// judged with typical drive speeds. Exact drive times are then looked up only among these.
+    /// `always` names one location per stop (by index) that is kept however it scores.
     public static func shortlist(_ trip: FlexibleTrip, objective: Plan.Objective, keep: Int = 4,
+                                 always: [Int: Int] = [:],
                                  straightMiles: (Int, Int) -> Double,
                                  calibration: Calibration = .typical) -> FlexibleTrip {
         var trip = trip
@@ -119,7 +121,8 @@ public enum FlexibleRoute {
                 guard let plan = try? best(single, matrix: matrix, objective: objective).plan else { continue }
                 scores.append((node, objective == .time ? plan.estimate.seconds : plan.estimate.miles))
             }
-            let kept = scores.sorted { $0.score < $1.score }.prefix(keep).map(\.node)
+            var kept = scores.sorted { $0.score < $1.score }.prefix(keep).map(\.node)
+            if let node = always[index], trip.candidates[index].contains(node), !kept.contains(node) { kept.append(node) }
             if !kept.isEmpty { trip.candidates[index] = kept }
         }
         return trip
@@ -241,6 +244,77 @@ public enum FlexibleRoute {
         let estimated = edges(trip, choice: result.choice, order: plan.order).filter { unavailable.contains($0) }.count
         return FlexibleOutcome(result: FlexibleResult(choice: result.choice, plan: plan, matrix: sub, lookups: known.count),
                                known: known, calibration: typical(), rounds: rounds, estimatedLegs: estimated)
+    }
+}
+
+/// Another location for a stop that changes the whole trip so little that the user may prefer it.
+public struct CloseCall: Equatable {
+    public let node: Int
+    /// How the whole trip changes compared with the current pick. Negative is better than the pick.
+    public let extraSeconds: Double
+    public let extraMiles: Double
+    /// Where the stop falls in the trip with this location, counted from 1.
+    public let position: Int
+}
+
+public extension FlexibleRoute {
+    /// Locations for one stop within `maxSeconds` and `maxMiles` of the current pick, everything else held.
+    /// Only locations whose every leg has a real drive time are returned: first the best one, then
+    /// `nearest` (the one by the start) when it is also close. `known` gains the legs looked up here.
+    static func closeCalls(_ trip: FlexibleTrip, choice: [Int], stop index: Int, nearest: Int?,
+                           objective: Plan.Objective, calibration: Calibration,
+                           known: inout [RouteEdges.Edge: Leg],
+                           maxSeconds: Double = 180, maxMiles: Double = 1, contenders: Int = 4,
+                           straightMiles: (Int, Int) -> Double,
+                           fetch: ([RouteEdges.Edge]) async throws -> [RouteEdges.Edge: Leg]) async throws -> [CloseCall] {
+        let pick = choice[index]
+        let end = trip.fixedEnd ? [trip.nodeCount - 1] : []
+
+        func plan(_ node: Int) -> (plan: Plan, edges: [RouteEdges.Edge])? {
+            var mine = choice
+            mine[index] = node
+            let nodes = [0] + mine + end
+            let matrix = nodes.map { i in
+                nodes.map { j in i == j ? Leg.zero : (known[RouteEdges.Edge(i, j)] ?? calibration.guess(straightMiles(i, j))) }
+            }
+            guard let plan = try? Plan(matrix: matrix, fixedEnd: trip.fixedEnd, objective: objective,
+                                       lockFirst: trip.lockFirst, lockLast: trip.lockLast, windows: trip.windows,
+                                       requiredBefore: trip.requiredBefore, directlyAfter: trip.directlyAfter,
+                                       dwell: trip.dwell, deadline: trip.deadline) else { return nil }
+            return (plan, edges(trip, choice: mine, order: plan.order))
+        }
+        guard let start = plan(pick) else { return [] }
+
+        // The cheapest places to slip each location into the trip, as the crow flies.
+        let rest = [0] + start.plan.order.filter { $0 != index + 1 }.map { choice[$0 - 1] } + end
+        func detour(_ node: Int) -> Double {
+            var best = zip(rest, rest.dropFirst()).map { straightMiles($0, node) + straightMiles(node, $1) - straightMiles($0, $1) }.min() ?? .infinity
+            if !trip.fixedEnd, let last = rest.last { best = min(best, straightMiles(last, node)) }
+            return best
+        }
+        var checked = Array(trip.candidates[index].filter { $0 != pick }.map { ($0, detour($0)) }
+            .sorted { $0.1 < $1.1 }.prefix(contenders).map(\.0))
+        if let nearest, nearest != pick, trip.candidates[index].contains(nearest), !checked.contains(nearest) { checked.append(nearest) }
+
+        // Learning a leg can change the best order, so look again a few times.
+        for _ in 0..<3 {
+            let missing = Set(([pick] + checked).flatMap { plan($0)?.edges ?? [] }.filter { known[$0] == nil })
+            guard !missing.isEmpty else { break }
+            let found = try await fetch(Array(missing))
+            for (edge, leg) in found { known[edge] = leg }
+            if found.isEmpty { break }
+        }
+        guard let base = plan(pick), base.edges.allSatisfy({ known[$0] != nil }) else { return [] }
+        let close = checked.compactMap { node -> CloseCall? in
+            guard let mine = plan(node), mine.edges.allSatisfy({ known[$0] != nil }),
+                  let position = mine.plan.order.firstIndex(of: index + 1) else { return nil }
+            let seconds = mine.plan.estimate.seconds - base.plan.estimate.seconds
+            let miles = mine.plan.estimate.miles - base.plan.estimate.miles
+            guard seconds <= maxSeconds, miles <= maxMiles else { return nil }
+            return CloseCall(node: node, extraSeconds: seconds, extraMiles: miles, position: position + 1)
+        }.sorted { objective == .time ? $0.extraSeconds < $1.extraSeconds : $0.extraMiles < $1.extraMiles }
+        guard let best = close.first else { return [] }
+        return [best] + close.dropFirst().filter { $0.node == nearest }
     }
 }
 

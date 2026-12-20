@@ -64,7 +64,34 @@ struct LastSolve {
     var known: [RouteEdges.Edge: Leg]
     let calibration: FlexibleRoute.Calibration
     let choice: [Int]
+    /// Stop numbers in driving order.
+    let order: [Int]
     let objective: Plan.Objective
+}
+
+/// Locations of one chain that suit the trip about equally well, for the user to choose between.
+struct CloseChoice: Identifiable {
+    struct Option: Identifiable {
+        let id = UUID()
+        let item: MKMapItem
+        let milesFromStart: Double?
+        /// Where it falls in the trip, counted from 1.
+        let position: Int
+        let extraSeconds: Double
+        let extraMiles: Double
+        let isPick: Bool
+    }
+    /// The stop.
+    let id: UUID
+    let label: String
+    let options: [Option]
+
+    /// The other location that changes the trip least.
+    var runnerUp: Option? { options.first { !$0.isPick } }
+    /// Same places as before means the question was already asked.
+    var key: String {
+        options.map { String(format: "%.4f,%.4f", $0.item.placemark.coordinate.latitude, $0.item.placemark.coordinate.longitude) }.sorted().joined(separator: "|")
+    }
 }
 
 /// One location in Choose Location, with how it compares to the pick.
@@ -136,6 +163,13 @@ final class TripStore {
     private(set) var refiningLocations = false
     /// The trip area each flexible stop was last searched for, so recalculating doesn't search again.
     @ObservationIgnored private var searchedArea: [UUID: String] = [:]
+
+    /// Stops where another location of the same chain suits the trip about as well.
+    private(set) var closeChoices: [UUID: CloseChoice] = [:]
+    /// The close call to ask about now. Closing the question keeps TidyRoute's pick.
+    var question: CloseChoice?
+    @ObservationIgnored private var asked: [UUID: String] = [:]
+    @ObservationIgnored private var closeTask: Task<Void, Never>?
 
     private(set) var plan: Plan?
     private(set) var timeline: [TimelineStop] = []
@@ -476,10 +510,69 @@ final class TripStore {
         edited(replan: true, always: true)
     }
 
+    /// Finds locations that are a close call with the pick, for every stop that may use any location.
+    private func findCloseChoices() async {
+        guard var solve = lastSolve, solve.trip.candidates.count == stops.count else { return }
+        let nodes = solve.nodes
+        let spots = nodes.map(Self.spot)
+        let straight: (Int, Int) -> Double = { spots[$0].distance(from: spots[$1]) / 1609.344 }
+        var found: [UUID: CloseChoice] = [:]
+        for (index, stop) in stops.enumerated() {
+            guard let option = flexible[stop.id], solve.trip.candidates[index].count > 1 else { continue }
+            let nearest = solve.trip.candidates[index].min { straight(0, $0) < straight(0, $1) }
+            guard let calls = try? await FlexibleRoute.closeCalls(
+                solve.trip, choice: solve.choice, stop: index, nearest: nearest, objective: solve.objective,
+                calibration: solve.calibration, known: &solve.known, straightMiles: straight,
+                fetch: { try await self.roads.legs($0, items: nodes, progress: { _ in }) }) else { return }
+            guard !Task.isCancelled else { return }
+            guard !calls.isEmpty else { continue }
+            let pick = solve.choice[index]
+            let order = solve.order
+            let options = [CloseChoice.Option(item: nodes[pick], milesFromStart: straight(0, pick),
+                                              position: (order.firstIndex(of: index + 1) ?? 0) + 1,
+                                              extraSeconds: 0, extraMiles: 0, isPick: true)]
+                + calls.map { CloseChoice.Option(item: nodes[$0.node], milesFromStart: straight(0, $0.node), position: $0.position,
+                                                 extraSeconds: $0.extraSeconds, extraMiles: $0.extraMiles, isPick: false) }
+            found[stop.id] = CloseChoice(id: stop.id, label: option.label, options: options)
+        }
+        lastSolve = solve
+        closeChoices = found
+    }
+
+    /// Asks about the first close call the user hasn't answered. One at a time: an answer plans again.
+    private func askCloseCall() {
+        #if DEBUG
+        if DemoTrip.screen == "locations" { return }
+        #endif
+        guard let next = stops.lazy.compactMap({ self.closeChoices[$0.id] })
+            .first(where: { self.flexible[$0.id]?.locked == false && self.asked[$0.id] != $0.key }) else { return }
+        asked[next.id] = next.key
+        question = next
+    }
+
+    /// The user's answer to a close call, or Switch on Your route.
+    func choose(_ option: CloseChoice.Option, for id: UUID) {
+        question = nil
+        guard let place = stop(id), flexible[id] != nil else { return }
+        if option.isPick {
+            // Already in the route: just hold on to it.
+            flexible[id]?.locked = true
+            isSaved = false
+            keepAlert()
+            askCloseCall()
+        } else {
+            guard let index = stops.firstIndex(where: { $0.id == id }) else { return }
+            stops[index] = Place(item: option.item, id: place.id)
+            flexible[id]?.locked = true
+            retimed()
+        }
+    }
+
     /// Let TidyRoute pick the location again.
     func useBestLocation(for place: Place) {
         guard flexible[place.id] != nil else { return }
         flexible[place.id]?.locked = false
+        asked[place.id] = nil
         edited(replan: true, always: true)
     }
 
@@ -667,6 +760,7 @@ final class TripStore {
         rules = []
         flexible = [:]
         searchedArea = [:]
+        asked = [:]
         lastSolve = nil
         end = nil
         endKind = nil
@@ -816,6 +910,10 @@ final class TripStore {
         roads.cancel()
         task = nil
         linesTask = nil
+        closeTask?.cancel()
+        closeTask = nil
+        closeChoices = [:]
+        question = nil
         if !keepVisible { dropPlan() }
         status = nil
         progress = nil
@@ -937,7 +1035,12 @@ final class TripStore {
                 // 3. Shortlist the locations that suit the whole trip, then look up real drive times only as needed.
                 var solving = whole
                 for (index, node) in lockedNode { solving.candidates[index] = [node] }
-                let short = FlexibleRoute.shortlist(solving, objective: goal, straightMiles: straight)
+                // The location by the start is always checked against real roads; a straight line can mislead.
+                var nearest: [Int: Int] = [:]
+                for index in solving.candidates.indices where solving.candidates[index].count > 1 {
+                    nearest[index] = solving.candidates[index].min { straight(0, $0) < straight(0, $1) }
+                }
+                let short = FlexibleRoute.shortlist(solving, objective: goal, always: nearest, straightMiles: straight)
                 var checked = 0
                 roads.clearFailure()
                 // No "vs. your order" comparison (owner decision), so the order the stops were added in isn't looked up.
@@ -956,11 +1059,20 @@ final class TripStore {
                 for (index, node) in result.choice.enumerated() where flexible[stops[index].id] != nil {
                     stops[index] = Place(item: nodes[node], id: stops[index].id)
                 }
+                lastSolve = LastSolve(trip: whole, nodes: nodes, known: outcome.known, calibration: outcome.calibration,
+                                      choice: result.choice, order: result.plan.order, objective: goal)
+                // Other locations about as good: check before showing the route, so the question comes with it.
+                // If Apple Maps needs a pause first, show the route now and ask when the answers are in.
+                let open = stops.filter { flexible[$0.id] != nil }.count
+                let ready = open > 0 && roads.hasRoom(for: open * 14)
+                if ready {
+                    progress = "Comparing locations…"
+                    await findCloseChoices()
+                    try Task.checkCancellation()
+                }
                 let points = [start] + stops + [end].compactMap { $0 }
                 hasPlanned = true
                 plan = result.plan
-                lastSolve = LastSolve(trip: whole, nodes: nodes, known: outcome.known, calibration: outcome.calibration,
-                                      choice: result.choice, objective: goal)
                 buildTimeline(matrix: result.matrix, points: points, order: result.plan.order, fixedEnd: fixed,
                          base: base, deadline: deadline, stays: dwell, windows: constraints)
                 status = nil
@@ -968,6 +1080,14 @@ final class TripStore {
                 keepAlert()
                 routeLines = []
                 loadLines([start] + timeline.map(\.place))
+                if ready {
+                    askCloseCall()
+                } else if open > 0 {
+                    closeTask = Task { @MainActor in
+                        await findCloseChoices()
+                        if !Task.isCancelled { askCloseCall() }
+                    }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 // A route kept on screen while re-planning no longer matches the trip.
