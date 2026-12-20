@@ -165,3 +165,12 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - New `UITests/` run in the `screens` job of core-ci: real taps and drags on Plan and Your route.
 - "Then finish at X" (owner's 23.1 screenshots) only sets the final stop; it no longer ties X to the stop said before it. "A, B, then C" puts C after both. When the parser and Apple Intelligence hear the same stops, order rules come from the parser.
 - Merged to main with the owner's approval. TestFlight run 50526548248 uploaded **build 24.1** (external-eligible). Next: add 24.1 to Family and Owner Testing in App Store Connect (the desktop browser was offline).
+
+### 2026-12-20, before the drive (Claude)
+
+- Owner chose: Apple map data, spoken turns with mute, small free car set plus holiday cars, and this update first. Mockups approved. The in-app drive screen (Update 2) is next and not started.
+- `LeaveAlerts`: "Tell me when to leave" on Your route sets local notifications 15 minutes before and at the leave time. Turning it on saves the trip so the alert can reopen it (`TripStore.load(fromAlert:)`). Each recalculation resets the alerts. Keep the delegate on completion handlers: the async version crashes when an alert is tapped.
+- `UpcomingEvents`: Plan shows up to 3 events with an address from the next 7 days, after the user taps Show my calendar events. Leave times are measured from Home, else the last known location. Add starts a trip with Arrive by set. Replaces "Pick from today's calendar".
+- `AvoidRoads`: tolls and highways per trip or for every new trip, passed to `MKDirections` (checked: ETAs do honor it) and to Apple Maps links (`avoid=`).
+- Privacy policy and the in-app summary updated for calendar, notifications and what goes to Apple.
+- UI tests cover a calendar event becoming a trip, avoiding highways, and a real alert arriving and opening its trip.

@@ -82,7 +82,7 @@ struct AvoidSheet: View {
     private func choice(_ title: String, _ image: String, _ on: Binding<Bool>, _ detail: String) -> some View {
         Toggle(isOn: on) {
             HStack(spacing: 14) {
-                Image(systemName: image).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
+                Image(systemName: image).font(.system(size: 19)).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
                     Text(detail).font(.subheadline).foregroundStyle(Theme.quiet)

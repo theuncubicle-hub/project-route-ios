@@ -118,14 +118,17 @@ struct HomeView: View {
             DeepHeader {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Where do you need to be?")
-                        .font(Theme.display(34, relativeTo: .largeTitle))
+                        .font(Theme.display(calendar.allowed ? 28 : 34, relativeTo: .largeTitle))
                         .foregroundStyle(.white)
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.trailing, 60)
-                    Text("Say your stops and when to arrive. TidyRoute works out the order and when to leave.")
-                        .foregroundStyle(Theme.softOnDeep)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.trailing, calendar.allowed ? 0 : 60)
+                    // With events to show, the header stays short so they're in view.
+                    if !calendar.allowed {
+                        Text("Say your stops and when to arrive. TidyRoute works out the order and when to leave.")
+                            .foregroundStyle(Theme.softOnDeep)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Button { planningByVoice = true } label: {
                         Label("Say your trip", systemImage: "mic")
                             .font(Theme.display(21, relativeTo: .title3))
@@ -213,13 +216,13 @@ struct HomeView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(saved.title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                    if saved.leaveAlert == true {
-                        Label("Alert on", systemImage: "bell").font(.subheadline).foregroundStyle(Theme.quiet)
-                    }
                     if let arrives = saved.arrives {
                         Text(Format.capitalized(Format.day(arrives)) + ", there by " + Format.time(arrives))
                             .font(.subheadline)
                             .foregroundStyle(Theme.quiet)
+                    }
+                    if saved.leaveAlert == true {
+                        Label("Alert on", systemImage: "bell").font(.subheadline).foregroundStyle(Theme.quiet)
                     }
                 }
                 .multilineTextAlignment(.leading)

@@ -219,7 +219,7 @@ struct RouteView: View {
 
     private func optionLabel(_ title: String, _ detail: String, _ image: String) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: image).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
+            Image(systemName: image).font(.system(size: 19)).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
                 Text(detail).font(.subheadline).foregroundStyle(Theme.quiet)
