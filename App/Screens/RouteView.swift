@@ -11,6 +11,7 @@ struct RouteView: View {
     @State private var saving = false
     @State private var dragging = false
     @State private var demoLocations: Place?
+    @State private var avoiding = false
     @Environment(\.openURL) private var openURL
 
     private var fuel: FuelSettings { FuelSettings(mpg: mpg, price: price) }
@@ -30,8 +31,14 @@ struct RouteView: View {
         .sheet(isPresented: $timing) { TimingSheet() }
         .sheet(item: $demoLocations) { ChooseLocationSheet(place: $0) }
         .saveTripDialog($saving)
+        .sheet(isPresented: $avoiding) { AvoidSheet() }
+        .task { await LeaveAlerts.shared.refresh() }
         #if DEBUG
         .task {
+            if DemoTrip.screen == "avoid" {
+                while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
+                avoiding = true
+            }
             if DemoTrip.screen == "locations" {
                 while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
                 demoLocations = trip.stops.first { trip.flexible[$0.id] != nil }
@@ -48,6 +55,7 @@ struct RouteView: View {
                 RouteMap().frame(height: 190)
                 VStack(spacing: 12) {
                     notes(plan)
+                    options
                     if trip.ownOrder { ownOrder } else if trip.windows.isEmpty {
                         ChoiceBar(options: [(Plan.Objective.time, "Time"), (.distance, "Distance"), (.fuel, "Fuel")],
                                   selection: Binding(get: { trip.objective }, set: { trip.switchObjective($0) }))
@@ -169,6 +177,66 @@ struct RouteView: View {
     private func distance(_ plan: Plan) -> some View {
         Text(Format.miles(plan.estimate.miles) + (fuel.cost(plan.estimate).map { ", about " + Format.money($0) } ?? ""))
             .lineLimit(1)
+    }
+
+    // MARK: Alert and roads
+
+    private var options: some View {
+        VStack(spacing: 0) {
+            if trip.canAlert || trip.leaveAlert {
+                Toggle(isOn: Binding(get: { trip.leaveAlert }, set: { setAlert($0) })) {
+                    optionLabel("Tell me when to leave", alertDetail, "bell")
+                }
+                .tint(Theme.toggle)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                if LeaveAlerts.shared.blocked {
+                    Button("Notifications are off. Open Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.leading, 56)
+                    .padding(.trailing, 16)
+                }
+                Theme.line.frame(height: 1)
+            }
+            Button { avoiding = true } label: {
+                HStack {
+                    optionLabel("Roads to avoid", trip.avoid.label, "road.lanes")
+                    Chevron()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .disabled(trip.isRefreshing)
+        .card()
+    }
+
+    private func optionLabel(_ title: String, _ detail: String, _ image: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: image).foregroundStyle(Theme.accent).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(detail).font(.subheadline).foregroundStyle(Theme.quiet)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var alertDetail: String {
+        let time = Format.when(trip.departure)
+        return trip.departure.timeIntervalSinceNow > LeaveAlerts.early ? "15 minutes before, then at " + time : Format.capitalized("at " + time)
+    }
+
+    private func setAlert(_ on: Bool) {
+        guard on else { trip.setLeaveAlert(false); return }
+        Task { if await LeaveAlerts.shared.allow() { trip.setLeaveAlert(true) } }
     }
 
     // MARK: Notes
@@ -317,6 +385,7 @@ struct RouteView: View {
             items += stops.dropLast().map { URLQueryItem(name: "waypoint", value: point($0)) }
             items.append(URLQueryItem(name: "destination", value: point(destination)))
             items.append(URLQueryItem(name: "mode", value: "driving"))
+            if let avoid = trip.avoid.query { items.append(URLQueryItem(name: "avoid", value: avoid)) }
             parts.queryItems = items
             if let url = parts.url {
                 openURL(url)

@@ -23,9 +23,12 @@ final class RoadService {
         let to: String
         /// Planned departure, or 0 for right now.
         var when = 0.0
+        var avoid = AvoidRoads()
     }
     /// When the trip is driven, for trips planned ahead. Apple Maps then estimates for that time.
     var departing: Date?
+    /// Roads the current trip stays off.
+    var avoid = AvoidRoads()
     private var cache: [Key: (Date, Leg)] = [:]
     private var active: MKDirections?
     private var recent: [Date] = []
@@ -71,13 +74,14 @@ final class RoadService {
 
     /// Drive legs for the requested node pairs, a few at a time. Unreachable pairs come back as `.missing`;
     /// pairs Apple Maps couldn't answer (busy or offline) are left out so the caller can estimate them.
-    func legs(_ edges: [RouteEdges.Edge], items: [MKMapItem], progress: (Int) -> Void) async throws -> [RouteEdges.Edge: Leg] {
+    func legs(_ edges: [RouteEdges.Edge], items: [MKMapItem], avoiding: AvoidRoads? = nil, progress: (Int) -> Void) async throws -> [RouteEdges.Edge: Leg] {
+        let roads = avoiding ?? avoid
         cache = cache.filter { $0.value.0.timeIntervalSinceNow > -300 }
         var found: [RouteEdges.Edge: Leg] = [:]
         var pending: [(RouteEdges.Edge, Key)] = []
         for edge in edges {
             let key = Key(from: Self.key(items[edge.from]), to: Self.key(items[edge.to]),
-                          when: departing?.timeIntervalSince1970 ?? 0)
+                          when: departing?.timeIntervalSince1970 ?? 0, avoid: roads)
             if key.from == key.to {
                 found[edge] = .zero
             } else if let cached = cache[key] {
@@ -93,7 +97,7 @@ final class RoadService {
                 let (edge, key) = pending[next]
                 let a = items[edge.from], b = items[edge.to]
                 next += 1
-                group.addTask { @MainActor in (edge, key, try await self.lookup(a, b)) }
+                group.addTask { @MainActor in (edge, key, try await self.lookup(a, b, avoiding: roads)) }
                 // `lookup` returns nil when Apple Maps couldn't answer.
             }
             for _ in 0..<parallel { launch() }
@@ -111,7 +115,7 @@ final class RoadService {
     }
 
     /// One drive-time lookup, with a pause and retry if Apple Maps is busy.
-    private func lookup(_ a: MKMapItem, _ b: MKMapItem) async throws -> Leg? {
+    private func lookup(_ a: MKMapItem, _ b: MKMapItem, avoiding: AvoidRoads) async throws -> Leg? {
         var attempts = 0
         while true {
             try await waitTurn()
@@ -119,6 +123,7 @@ final class RoadService {
             request.source = a
             request.destination = b
             request.transportType = .automobile
+            avoiding.apply(to: request)
             // If Apple Maps can't answer for a future time, the last try asks without one.
             if attempts < 2, let departing, departing > Date() { request.departureDate = departing }
             let directions = MKDirections(request: request)
@@ -152,6 +157,7 @@ final class RoadService {
         request.source = a
         request.destination = b
         request.transportType = .automobile
+        avoid.apply(to: request)
         return try? await MKDirections(request: request).calculate().routes.first?.polyline
     }
 }

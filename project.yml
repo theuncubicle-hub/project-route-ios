@@ -33,7 +33,7 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Use your location as the start of a route when requested.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Speak your stops when you tap the microphone.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turn what you say into stops on this iPhone, for you to review before anything is added.
-        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Read locations from events today when you request them.
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Show upcoming events that have an address, with when to leave for each one.
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: Read locations from incomplete reminders when you request them.
   ProjectRouteUITests:
     type: bundle.ui-testing

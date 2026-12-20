@@ -1,12 +1,12 @@
 import EventKit
 import SwiftUI
 
-/// Reads locations from today's events or incomplete reminders, only after the user asks.
+/// Reads locations from incomplete reminders, only after the user asks.
 struct LocationImport: View {
     enum Source {
-        case calendar, reminders
+        case reminders
 
-        var title: String { self == .calendar ? "Today's calendar" : "Reminders" }
+        var title: String { "Reminders" }
     }
 
     let source: Source
@@ -26,7 +26,7 @@ struct LocationImport: View {
                 Button {
                     choose(address)
                 } label: {
-                    Label(address, systemImage: source == .calendar ? "calendar" : "list.bullet")
+                    Label(address, systemImage: "list.bullet")
                 }
             }
         } header: {
@@ -46,15 +46,6 @@ struct LocationImport: View {
         do {
             let values: [String]
             switch source {
-            case .calendar:
-                guard try await store.requestFullAccessToEvents() else {
-                    message = "Calendar access is off. Allow it in Settings or type a place."
-                    return
-                }
-                let today = Calendar.current.startOfDay(for: Date())
-                guard let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) else { return }
-                let predicate = store.predicateForEvents(withStart: today, end: tomorrow, calendars: nil)
-                values = store.events(matching: predicate).compactMap { $0.location }
             case .reminders:
                 guard try await store.requestFullAccessToReminders() else {
                     message = "Reminders access is off. Allow it in Settings or type a place."

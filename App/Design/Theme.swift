@@ -18,6 +18,8 @@ enum Theme {
 
     /// The route and links on light pages.
     static let accent = Color(light: 0x1D5F62, dark: 0xB5DDD4)
+    /// A switch that is on.
+    static let toggle = Color(light: 0x1D5F62, dark: 0x3C8C86)
     static let ground = Color(light: 0xF4F5F7, dark: 0x070D18)
     static let surface = Color(light: 0xFFFFFF, dark: 0x141D2D)
     static let well = Color(light: 0xEBECEF, dark: 0x0F1726)

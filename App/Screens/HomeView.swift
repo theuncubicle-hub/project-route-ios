@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What opens the place search sheet from Plan.
 enum AddSource: String, Identifiable {
-    case manual, calendar, reminders
+    case manual, reminders
     var id: String { rawValue }
 }
 
@@ -20,6 +20,13 @@ struct HomeView: View {
     @State private var saving = false
     @State private var clearing = false
     @State private var dragging = false
+    @State private var calendar = UpcomingEvents()
+    @State private var choosingCalendars = false
+    @State private var calendarOff = false
+    @State private var finding: UpcomingEvent?
+    @AppStorage(AppSettings.homeKey) private var homeData = Data()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var textSize
 
     private struct EditedStop: Identifiable { let id: UUID }
@@ -76,6 +83,20 @@ struct HomeView: View {
         } message: {
             Text(trip.failure ?? "")
         }
+        .sheet(isPresented: $choosingCalendars, onDismiss: { Task { await loadCalendar() } }) { ChooseCalendarsSheet(calendar: calendar) }
+        .sheet(item: $finding) { event in
+            PlaceSearch(title: "Where is it?", initialQuery: event.location, near: event.origin?.coordinate) {
+                trip.begin(event.title, at: $0, by: event.start, from: event.origin)
+            }
+        }
+        .alert("Calendar access is off", isPresented: $calendarOff) {
+            Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Turn on Calendars for TidyRoute to see events with an address here.")
+        }
+        .task(id: [phase == .active, trip.stops.isEmpty]) { if phase == .active && trip.stops.isEmpty { await loadCalendar() } }
+        .onChange(of: homeData) { Task { await loadCalendar() } }
         .onAppear(perform: openSaved)
         .onChange(of: trip.openRequested) { openSaved() }
         .onChange(of: trip.plan != nil) { _, ready in
@@ -121,11 +142,16 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     entry("Type a stop", "magnifyingglass") { adding = .manual }
                     Theme.line.frame(height: 1)
-                    entry("Pick from today's calendar", "calendar") { adding = .calendar }
-                    Theme.line.frame(height: 1)
                     entry("Pick from reminders", "list.bullet") { adding = .reminders }
+                    if !calendar.allowed {
+                        Theme.line.frame(height: 1)
+                        entry("Show my calendar events", "calendar", action: showCalendar)
+                    }
                 }
                 .card()
+                if calendar.allowed && calendar.loaded {
+                    CalendarSection(calendar: calendar, add: add) { choosingCalendars = true }
+                }
                 if let next = SavedTrip.next(savedData) {
                     SectionTitle("Coming up").padding(.top, 6).padding(.leading, 4)
                     comingUp(next)
@@ -134,6 +160,23 @@ struct HomeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
             .background(Theme.ground)
+        }
+    }
+
+    private func showCalendar() {
+        Task {
+            if await calendar.allow() { await loadCalendar() } else { calendarOff = true }
+        }
+    }
+
+    private func loadCalendar() async { await calendar.load(home: PlaceBook.place(homeData)) }
+
+    /// The event becomes the final stop, to arrive by its start time.
+    private func add(_ event: UpcomingEvent) {
+        if let spot = event.spot {
+            trip.begin(event.title, at: Place(item: spot), by: event.start, from: event.origin)
+        } else {
+            finding = event
         }
     }
 
@@ -170,6 +213,9 @@ struct HomeView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(saved.title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    if saved.leaveAlert == true {
+                        Label("Alert on", systemImage: "bell").font(.subheadline).foregroundStyle(Theme.quiet)
+                    }
                     if let arrives = saved.arrives {
                         Text(Format.capitalized(Format.day(arrives)) + ", there by " + Format.time(arrives))
                             .font(.subheadline)
@@ -396,7 +442,6 @@ struct HomeView: View {
 
     private func importSource(_ source: AddSource) -> LocationImport.Source? {
         switch source {
-        case .calendar: return .calendar
         case .reminders: return .reminders
         case .manual: return nil
         }
@@ -429,7 +474,7 @@ struct HomeView: View {
         case "voice", "finish": planningByVoice = true
         case "when": timing = true
         case "end": choosing = .end
-        case "route", "routeend", "locations": if trip.plan == nil { plan() }
+        case "route", "routeend", "locations", "avoid", "alert": if trip.plan == nil { plan() }
         default: break
         }
     }

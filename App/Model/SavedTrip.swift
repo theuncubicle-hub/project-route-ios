@@ -35,6 +35,9 @@ struct SavedTrip: Codable, Identifiable, Hashable {
     /// The stops stay in the saved order instead of the fastest one.
     var ownOrder: Bool?
     var objective: String?
+    var avoid: AvoidRoads?
+    /// Tell the user when to leave.
+    var leaveAlert: Bool?
     /// The planned clock times, for the Trips list.
     var leaves: Date?
     var arrives: Date?
@@ -74,6 +77,16 @@ struct SavedTrip: Codable, Identifiable, Hashable {
 
     static func load(_ data: Data) -> [SavedTrip] {
         (try? JSONDecoder().decode([SavedTrip].self, from: data)) ?? []
+    }
+
+    /// Adds or replaces one trip in the saved list.
+    static func store(_ trip: SavedTrip) {
+        let all = load(UserDefaults.standard.data(forKey: AppSettings.tripsKey) ?? Data())
+        UserDefaults.standard.set(encode([trip] + all.filter { $0.id != trip.id }), forKey: AppSettings.tripsKey)
+    }
+
+    static func stored(_ id: UUID) -> SavedTrip? {
+        load(UserDefaults.standard.data(forKey: AppSettings.tripsKey) ?? Data()).first { $0.id == id }
     }
 
     static func encode(_ trips: [SavedTrip]) -> Data {

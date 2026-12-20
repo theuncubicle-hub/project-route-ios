@@ -14,6 +14,8 @@ enum AppSettings {
     static let homeKey = "homePlace"
     static let workKey = "workPlace"
     static let recentPlacesKey = "recentPlaces"
+    static let avoidKey = "avoidRoads"
+    static let hiddenCalendarsKey = "hiddenCalendars"
 
     enum ReplanMode: String, CaseIterable, Identifiable {
         case ask = "Ask first"
@@ -31,9 +33,10 @@ enum AppSettings {
         }
     }
 
-    /// Deletes routines, saved places, recent places, the preferred store, saved trips and fuel settings.
-    static func deleteAll() {
-        for key in [objectiveKey, modeKey, mpgKey, priceKey, learnKey, recentKey, storeKey, tripsKey, homeKey, workKey, recentPlacesKey, stopMinutesKey] {
+    /// Cancels leave alerts and deletes routines, saved places, recent places, the preferred store, saved trips and fuel settings.
+    @MainActor static func deleteAll() {
+        LeaveAlerts.cancelAll()
+        for key in [objectiveKey, modeKey, mpgKey, priceKey, learnKey, recentKey, storeKey, tripsKey, homeKey, workKey, recentPlacesKey, stopMinutesKey, avoidKey, hiddenCalendarsKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }

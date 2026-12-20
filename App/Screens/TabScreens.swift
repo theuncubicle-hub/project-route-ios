@@ -66,7 +66,10 @@ struct TripsView: View {
         .confirmationDialog("Delete \u{201C}\(deleting?.title ?? "")\u{201D}?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { saved in
-            Button("Delete trip", role: .destructive) { data = SavedTrip.encode(all.filter { $0.id != saved.id }) }
+            Button("Delete trip", role: .destructive) {
+                LeaveAlerts.cancel(saved.id)
+                data = SavedTrip.encode(all.filter { $0.id != saved.id })
+            }
         }
     }
 
@@ -221,7 +224,7 @@ struct RoutinesView: View {
                                 .foregroundStyle(Theme.quiet)
                         }
                     }
-                    .tint(Color(light: 0x1D5F62, dark: 0x3C8C86))
+                    .tint(Theme.toggle)
                     .padding(16)
                     .card()
                     .padding(.top, 6)
@@ -420,6 +423,7 @@ private struct PrivacyView: View {
         List {
             Section {
                 Text("What you search for, your route points and the time you plan to drive go to Apple Maps to find places and drive times.")
+                Text("If you show your calendar, the addresses of upcoming events and where you'd leave from also go to Apple Maps. Event names don't.")
                 Text("Saved trips, Home and Work, recent places, routines and settings stay on this iPhone. No account is needed.")
                 Text("The Plan tab can show a Google ad. Your trips, stops and searches aren't shared with Google.")
                 if let policy = URL(string: "https://theuncubicle-hub.github.io/project-route-ios/privacy.html") {

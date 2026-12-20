@@ -2,13 +2,13 @@
 import MapKit
 
 /// Debug-only sample trips for simulator screenshots. Launch with `-demoScreen` and one of:
-/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings.
+/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings, calendar, avoid, alert.
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
 
     @MainActor static func seed(_ trip: TripStore) {
-        guard let screen, !["home", "voice", "finish", "search", "trips", "routines", "settings"].contains(screen), trip.stops.isEmpty else { return }
+        guard let screen, !["home", "voice", "finish", "search", "trips", "routines", "settings", "calendar"].contains(screen), trip.stops.isEmpty else { return }
         func place(_ name: String, _ lat: Double, _ lon: Double) -> Place {
             let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
             item.name = name
@@ -25,7 +25,10 @@ enum DemoTrip {
             trip.setEnd(.open)
             trip.setMinutes(2, at: sam)
             trip.setMinutes(2, at: alex)
-            if screen != "order", let time = tomorrowNoon { trip.setTiming(.arriveBy(time), finalStop: movies.id) }
+            if screen == "alert" {
+                // Soon enough for a test to see the alert arrive.
+                trip.setTiming(.leaveAt(Date().addingTimeInterval(150)), finalStop: movies.id)
+            } else if screen != "order", let time = tomorrowNoon { trip.setTiming(.arriveBy(time), finalStop: movies.id) }
             return
         }
         trip.addStop(place("Costco", 38.9196, -104.8162))
@@ -38,6 +41,23 @@ enum DemoTrip {
         trip.setEnd(.start)
     }
 
+    /// Sample calendar events, since a simulator has none.
+    static var events: [UpcomingEvent]? {
+        guard screen == "calendar", let time = tomorrowNoon else { return nil }
+        func spot(_ name: String, _ lat: Double, _ lon: Double) -> MKMapItem {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
+            item.name = name
+            return item
+        }
+        let home = Place(item: spot("Home", 38.8339, -104.8214))
+        return [
+            UpcomingEvent(id: "1", title: "Holiday concert", start: time, location: "Movie Theater, 1710 Briargate Blvd, Colorado Springs",
+                          spot: spot("Movie Theater", 38.9196, -104.8162), leave: time.addingTimeInterval(-1140), origin: home),
+            UpcomingEvent(id: "2", title: "Lunch with Sam", start: time.addingTimeInterval(86400), location: "Museum, 215 S Tejon St, Colorado Springs",
+                          spot: spot("Museum", 38.8580, -104.8000), leave: time.addingTimeInterval(86400 - 600), origin: home),
+        ]
+    }
+
     private static var tomorrowNoon: Date? {
         Calendar.current.date(byAdding: .day, value: 1, to: Date())
             .flatMap { Calendar.current.date(bySettingHour: 12, minute: 45, second: 0, of: $0) }
@@ -45,12 +65,12 @@ enum DemoTrip {
 
     /// Sample saved trips and routines for screenshots.
     static func seedSaved() {
-        guard let screen, ["home", "trips", "routines"].contains(screen), let time = tomorrowNoon else { return }
+        guard let screen, ["home", "trips", "routines", "calendar"].contains(screen), let time = tomorrowNoon else { return }
         func spot(_ name: String) -> SavedPlace { SavedPlace(name: name, address: nil, latitude: 38.8730, longitude: -104.7180) }
         let trips = [
             SavedTrip(stops: ["Costco", "Home Depot", "Walmart", "Gas"].map(spot), name: "Saturday errands"),
             SavedTrip(stops: [spot("Library"), spot("Museum"), spot("Movie Theater")], name: "Movie with friends",
-                      timing: "arrive", timingDate: time, leaves: time.addingTimeInterval(-2940), arrives: time,
+                      timing: "arrive", timingDate: time, leaveAlert: true, leaves: time.addingTimeInterval(-2940), arrives: time,
                       dial: [[10, 0], [2, 1], [16, 0], [2, 1], [19, 0]]),
             SavedTrip(stops: [spot("Coffee"), spot("School")], name: "School drop-off"),
         ]

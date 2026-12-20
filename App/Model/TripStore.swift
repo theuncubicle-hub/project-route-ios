@@ -112,6 +112,9 @@ final class TripStore {
     private(set) var rules: [OrderRule] = []
     private(set) var flexible: [UUID: FlexibleStop] = [:]
     private(set) var timing = TripTiming.now
+    private(set) var avoid = AvoidRoads.usual
+    /// Alerts are set for when to leave. The trip is then kept in Trips so the alert can open it.
+    private(set) var leaveAlert = false
     /// Minutes at stops the user set; the rest use the usual time from Settings.
     private(set) var stopMinutes: [UUID: Int] = [:]
     /// The saved trip this came from or was saved as, and whether it changed since.
@@ -521,11 +524,73 @@ final class TripStore {
     func setTiming(_ value: TripTiming, finalStop: UUID? = nil) {
         timing = value
         note = nil
+        if case .now = value, leaveAlert { setLeaveAlert(false) }
         if let finalStop, let place = stop(finalStop) {
             if endKind == nil { endKind = .open }
             pinLast(place)
         }
         retimed()
+    }
+
+    /// Starts a trip for a calendar event: be there when it starts.
+    func begin(_ title: String, at place: Place, by date: Date, from origin: Place?) {
+        if start == nil, let origin { setStart(origin) }
+        addStop(place)
+        if savedName.isEmpty { savedName = title }
+        setTiming(.arriveBy(date), finalStop: place.id)
+    }
+
+    // MARK: Roads to avoid
+
+    func setAvoid(_ value: AvoidRoads) {
+        guard value != avoid else { return }
+        avoid = value
+        retimed()
+    }
+
+    /// Driving time of the route on screen with other road choices; nil when Apple Maps can't say.
+    func driveSeconds(avoiding roads: AvoidRoads) async -> Double? {
+        guard let start, !timeline.isEmpty else { return nil }
+        let items = [start.item] + timeline.map(\.place.item)
+        let edges = items.indices.dropFirst().map { RouteEdges.Edge($0 - 1, $0) }
+        guard let found = try? await self.roads.legs(edges, items: items, avoiding: roads, progress: { _ in }),
+              edges.allSatisfy({ found[$0] != nil }) else { return nil }
+        let total = edges.reduce(0) { $0 + (found[$1]?.seconds ?? 0) }
+        return total.isFinite ? total : nil
+    }
+
+    // MARK: Leave alerts
+
+    /// There is a leave time ahead to be told about.
+    var canAlert: Bool {
+        if case .now = timing { return false }
+        return plan != nil && lateBy == nil && departure.timeIntervalSinceNow > 30
+    }
+
+    func setLeaveAlert(_ on: Bool) {
+        leaveAlert = on
+        if on {
+            keepAlert()
+        } else if let savedID {
+            LeaveAlerts.cancel(savedID)
+            if var saved = SavedTrip.stored(savedID), saved.leaveAlert == true {
+                saved.leaveAlert = nil
+                SavedTrip.store(saved)
+            }
+        }
+    }
+
+    /// The saved original keeps its alert; the copy being made doesn't get one.
+    func copyWithoutAlert() { leaveAlert = false }
+
+    /// Saves the trip as it is now and sets its alerts for the current leave time.
+    private func keepAlert() {
+        guard leaveAlert else { return }
+        guard canAlert, let last = timeline.last else { setLeaveAlert(false); return }
+        let saved = snapshot(id: savedID ?? UUID(), name: suggestedName)
+        SavedTrip.store(saved)
+        markSaved(saved)
+        LeaveAlerts.schedule(saved, at: departure, final: last.place.name, arrives: last.arrival)
     }
 
     /// The last place of the trip, when it's known before planning.
@@ -610,6 +675,8 @@ final class TripStore {
         ownOrder = false
         hasPlanned = false
         timing = .now
+        avoid = .usual
+        leaveAlert = false
         stopMinutes = [:]
         savedID = nil
         savedName = ""
@@ -618,7 +685,8 @@ final class TripStore {
     }
 
     /// Opens a saved trip. A planned time that has passed moves to the next day with that time still ahead.
-    func load(_ saved: SavedTrip) {
+    /// From its alert, a leave time that just passed means leave now, not tomorrow.
+    func load(_ saved: SavedTrip, fromAlert: Bool = false) {
         clear()
         savedID = saved.id
         savedName = saved.title
@@ -643,7 +711,9 @@ final class TripStore {
         ownOrder = saved.ownOrder ?? false
         if let value = saved.objective.flatMap(Plan.Objective.init(rawValue:)) { objective = value }
 
+        avoid = saved.avoid ?? AvoidRoads()
         timing = TripTiming(kind: saved.timing, date: saved.timingDate)
+        if fromAlert, case .leaveAt(let date) = timing, date <= Date() { timing = .now }
         var days = 0
         if let date = timing.date, date <= Date() {
             let calendar = Calendar.current
@@ -656,6 +726,7 @@ final class TripStore {
                 isSaved = false
             }
         }
+        if days == 0, timing != .now { leaveAlert = saved.leaveAlert == true }
         for (index, stop) in stops.enumerated() {
             if let minutes = saved.minutes, minutes.indices.contains(index) { stopMinutes[stop.id] = minutes[index] }
             if let all = saved.flexible, all.indices.contains(index), let option = all[index] {
@@ -710,6 +781,8 @@ final class TripStore {
             lockLast: lockLast,
             ownOrder: ownOrder ? true : nil,
             objective: objective.rawValue,
+            avoid: avoid.isEmpty ? nil : avoid,
+            leaveAlert: leaveAlert ? true : nil,
             leaves: plan == nil ? nil : departure,
             arrives: timeline.last?.arrival,
             dial: plan == nil ? nil : dial.map { [$0.minutes, $0.isStop ? 1 : 0] }
@@ -803,6 +876,7 @@ final class TripStore {
         }
         let base = leaving
         roads.departing = driving
+        roads.avoid = avoid
         var times: [Int: ClosedRange<Double>] = [:]
         for (index, stop) in stops.enumerated() {
             if let window = schedule[stop.id] {
@@ -890,6 +964,8 @@ final class TripStore {
                 buildTimeline(matrix: result.matrix, points: points, order: result.plan.order, fixedEnd: fixed,
                          base: base, deadline: deadline, stays: dwell, windows: constraints)
                 status = nil
+                // An alert always follows the newest leave time.
+                keepAlert()
                 routeLines = []
                 loadLines([start] + timeline.map(\.place))
             } catch {

@@ -160,6 +160,8 @@ private struct SaveTripDialog: ViewModifier {
     }
 
     private func save(id: UUID) {
+        // A copy starts without an alert, so one drive never alerts twice.
+        if let old = existing, old != id { trip.copyWithoutAlert() }
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let saved = trip.snapshot(id: id, name: typed.isEmpty ? nil : typed)
         savedData = SavedTrip.encode([saved] + SavedTrip.load(savedData).filter { $0.id != id })
