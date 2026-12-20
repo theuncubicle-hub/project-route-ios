@@ -155,6 +155,17 @@ final class RoadService {
         }
     }
 
+    /// The full route with its turns, with traffic as it is now.
+    func route(from a: MKMapItem, to b: MKMapItem) async -> MKRoute? {
+        guard (try? await waitTurn()) != nil else { return nil }
+        let request = MKDirections.Request()
+        request.source = a
+        request.destination = b
+        request.transportType = .automobile
+        avoid.apply(to: request)
+        return try? await MKDirections(request: request).calculate().routes.first
+    }
+
     /// The drawn road line for one leg of the chosen route.
     func line(from a: MKMapItem, to b: MKMapItem) async -> MKPolyline? {
         guard (try? await waitTurn()) != nil else { return nil }

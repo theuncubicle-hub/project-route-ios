@@ -16,6 +16,11 @@ enum AppSettings {
     static let recentPlacesKey = "recentPlaces"
     static let avoidKey = "avoidRoads"
     static let hiddenCalendarsKey = "hiddenCalendars"
+    static let carKey = "car"
+    static let mutedKey = "driveMuted"
+    /// The date of the driving terms the user accepted.
+    static let driveTermsKey = "driveTerms"
+    static let driveTerms = "2026-12-20"
 
     enum ReplanMode: String, CaseIterable, Identifiable {
         case ask = "Ask first"
@@ -26,9 +31,9 @@ enum AppSettings {
 
         var detail: String {
             switch self {
-            case .ask: return "Suggest a new order after you add or remove a stop."
-            case .automatic: return "Re-optimize remaining stops right away, keeping locked stops and arrival times."
-            case .off: return "Keep your order until you tap Optimize Route."
+            case .ask: return "Suggest a new order when stops change, or when traffic makes another order faster while you drive."
+            case .automatic: return "Switch to the faster order right away, also while you drive. Pinned stops and arrival times are kept."
+            case .off: return "Keep the order until you ask for a new one."
             }
         }
     }
@@ -36,7 +41,7 @@ enum AppSettings {
     /// Cancels leave alerts and deletes routines, saved places, recent places, the preferred store, saved trips and fuel settings.
     @MainActor static func deleteAll() {
         LeaveAlerts.cancelAll()
-        for key in [objectiveKey, modeKey, mpgKey, priceKey, learnKey, recentKey, storeKey, tripsKey, homeKey, workKey, recentPlacesKey, stopMinutesKey, avoidKey, hiddenCalendarsKey] {
+        for key in [objectiveKey, modeKey, mpgKey, priceKey, learnKey, recentKey, storeKey, tripsKey, homeKey, workKey, recentPlacesKey, stopMinutesKey, avoidKey, hiddenCalendarsKey, carKey, mutedKey, driveTermsKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }

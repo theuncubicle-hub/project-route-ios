@@ -94,6 +94,9 @@ public struct Announcer {
 
     public init() {}
 
+    /// Carry on with a turn already being announced, after the route was refreshed.
+    public mutating func resume(at index: Int) { turn = index }
+
     /// `along` is meters down the route and `speed` meters per second. Returns what to say, if anything.
     public mutating func next(_ turns: [Maneuver], along: Double, speed: Double, stop: String) -> String? {
         guard let index = turns.firstIndex(where: { $0.at > along }) else { return nil }

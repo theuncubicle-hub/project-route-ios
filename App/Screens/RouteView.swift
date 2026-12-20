@@ -12,6 +12,8 @@ struct RouteView: View {
     @State private var dragging = false
     @State private var demoLocations: Place?
     @State private var avoiding = false
+    @State private var safety = false
+    @State private var drive: DriveSession?
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -33,6 +35,13 @@ struct RouteView: View {
         .sheet(item: $demoLocations) { ChooseLocationSheet(place: $0) }
         .saveTripDialog($saving)
         .sheet(isPresented: $avoiding) { AvoidSheet() }
+        .sheet(isPresented: $safety) {
+            SafetySheet(start: { drive = DriveSession(trip) },
+                        useAppleMaps: { openInAppleMaps(trip.timeline.map(\.place), from: trip.start) })
+        }
+        .fullScreenCover(item: $drive) { session in
+            DriveView(session: session) { openInAppleMaps($0, from: nil) }
+        }
         .sheet(item: Binding(get: { trip.question }, set: { trip.question = $0 })) { CloseCallSheet(choice: $0) }
         .task { await LeaveAlerts.shared.refresh() }
         #if DEBUG
@@ -40,6 +49,10 @@ struct RouteView: View {
             if DemoTrip.screen == "avoid" {
                 while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
                 avoiding = true
+            }
+            if DemoTrip.driveScreen != nil {
+                while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
+                drive = DriveSession(trip)
             }
             if DemoTrip.screen == "locations" {
                 while trip.plan == nil { try? await Task.sleep(for: .seconds(1)) }
@@ -76,6 +89,11 @@ struct RouteView: View {
                         .foregroundStyle(Theme.quiet)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
+                    Button { openInAppleMaps(trip.timeline.map(\.place), from: trip.start) } label: {
+                        Label("Open in Apple Maps instead", systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .disabled(trip.isRefreshing)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -94,7 +112,7 @@ struct RouteView: View {
                 .padding(.vertical, 10)
                 .background(Theme.surface.ignoresSafeArea())
                 .overlay(alignment: .top) { Theme.line.frame(height: 1) }
-                .accessibilityHint("Opens Apple Maps with every stop in this order")
+                .accessibilityHint("Spoken directions to every stop in this order")
         }
     }
 
@@ -406,17 +424,26 @@ struct RouteView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Apple Maps takes every stop in order on iOS 18.4 and later; earlier versions get the first stop.
+    /// Directions inside TidyRoute, after the safety page the first time.
     private func startNavigation() {
-        let stops = trip.timeline.map(\.place)
+        if UserDefaults.standard.string(forKey: AppSettings.driveTermsKey) == AppSettings.driveTerms {
+            drive = DriveSession(trip)
+        } else {
+            safety = true
+        }
+    }
+
+    /// Apple Maps takes every stop in order on iOS 18.4 and later; earlier versions get the first stop.
+    /// `from` is nil to start where the phone is.
+    private func openInAppleMaps(_ stops: [Place], from: Place?) {
         guard let destination = stops.last else { return }
         if #available(iOS 18.4, *), stops.count > 1, var parts = URLComponents(string: "https://maps.apple.com/directions") {
             func point(_ place: Place) -> String {
                 "\(place.coordinate.latitude),\(place.coordinate.longitude)"
             }
             var items: [URLQueryItem] = []
-            if let start = trip.start, !start.isCurrentLocation {
-                items.append(URLQueryItem(name: "source", value: point(start)))
+            if let from, !from.isCurrentLocation {
+                items.append(URLQueryItem(name: "source", value: point(from)))
             }
             items += stops.dropLast().map { URLQueryItem(name: "waypoint", value: point($0)) }
             items.append(URLQueryItem(name: "destination", value: point(destination)))

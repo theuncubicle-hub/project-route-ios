@@ -283,6 +283,8 @@ struct SettingsView: View {
     @AppStorage(AppSettings.recentPlacesKey) private var recentPlaces = Data()
     @State private var confirmDelete = false
     @State private var setting: SavedSpot?
+    @State private var choosingCar = false
+    @AppStorage(AppSettings.carKey) private var car = Data()
     @ObservedObject private var ads = AdsController.shared
 
     private enum SavedSpot: String, Identifiable {
@@ -306,6 +308,7 @@ struct SettingsView: View {
         .navigationTitle("TidyRoute")
         .navigationBarTitleDisplayMode(.inline)
         .deepBar()
+        .sheet(isPresented: $choosingCar) { CarSheet() }
         .sheet(item: $setting) { spot in
             PlaceSearch(title: spot.rawValue) { place in
                 let data = PlaceBook.encode(place.saved)
@@ -345,6 +348,22 @@ struct SettingsView: View {
             .listRowBackground(Theme.surface)
 
             Section {
+                Button { choosingCar = true } label: {
+                    let style = CarStyle.saved
+                    HStack(spacing: 12) {
+                        CarIcon(style: style, height: 44).rotationEffect(.degrees(90)).frame(width: 46, height: 30).id(car)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Your car").foregroundStyle(Theme.ink)
+                            Text(Format.capitalized(style.label)).font(.subheadline).foregroundStyle(Theme.quiet)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Change").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
+                    }
+                }
+            } header: { heading("Driving") }
+            .listRowBackground(Theme.surface)
+
+            Section {
                 LabeledContent("Miles per gallon") {
                     TextField("Add", value: Binding(get: { mpg > 0 ? mpg : nil }, set: { mpg = $0 ?? 0 }), format: .number,
                               prompt: Text("Add").foregroundStyle(Theme.quiet))
@@ -381,7 +400,7 @@ struct SettingsView: View {
                 NavigationLink("Simulator purchase and ad tests") { CommerceLab() }
                 #endif
             } footer: {
-                Text("Drive times come from Apple Maps when you plan. Live traffic, closures and store hours aren't watched. Headings use Overpass, under the SIL Open Font License.")
+                Text("Drive times and directions come from Apple Maps. Traffic is checked again as you drive. Store hours aren't watched. Headings use Overpass, under the SIL Open Font License.")
                     .foregroundStyle(Theme.quiet)
             }
             .listRowBackground(Theme.surface)
@@ -423,9 +442,13 @@ private struct PrivacyView: View {
         List {
             Section {
                 Text("What you search for, your route points and the time you plan to drive go to Apple Maps to find places and drive times.")
+                Text("While you drive with TidyRoute, your location goes to Apple Maps for directions and traffic, also with the screen locked. It stops when you end the drive, and no history is kept.")
                 Text("If you show your calendar, the addresses of upcoming events and where you'd leave from also go to Apple Maps. Event names don't.")
                 Text("Saved trips, Home and Work, recent places, routines and settings stay on this iPhone. No account is needed.")
                 Text("The Plan tab can show a Google ad. Your trips, stops and searches aren't shared with Google.")
+                if let terms = URL(string: "https://theuncubicle-hub.github.io/project-route-ios/terms.html") {
+                    Link("Read the terms of use", destination: terms)
+                }
                 if let policy = URL(string: "https://theuncubicle-hub.github.io/project-route-ios/privacy.html") {
                     Link("Read the privacy policy", destination: policy)
                 }

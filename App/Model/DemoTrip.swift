@@ -6,6 +6,8 @@ import MapKit
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
+    /// With `-demoScreen route -demoDrive YES`: opens the drive at once. "drive", "offer" or "stops".
+    static var driveScreen: String? { UserDefaults.standard.string(forKey: "demoDriveScreen") }
 
     @MainActor static func seed(_ trip: TripStore) {
         guard let screen, !["home", "voice", "finish", "search", "trips", "routines", "settings", "calendar"].contains(screen), trip.stops.isEmpty else { return }
