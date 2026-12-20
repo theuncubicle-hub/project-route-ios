@@ -182,3 +182,16 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - The shortlist now always keeps the location nearest the start (`always:`), since straight-line ranking could drop it.
 - Distance and Fuel say "Shortest location", not "Fastest".
 - Merged to main. [TestFlight run 50661102275](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50661102275) uploaded **build 26.1**; it is in Family and Owner Testing, status Testing. 25.1 was skipped on purpose (26.1 includes it). Next: the in-app drive screen (Update 2).
+
+### 2026-12-20, driving inside TidyRoute (Claude)
+
+- Start navigation now opens `App/Drive/DriveView` instead of Apple Maps (still offered as "Open in Apple Maps instead"). Owner approved the mockups; an ignored reorder offer keeps the order.
+- Navigation logic is in RouteCore and tested: `RoadPath` (matching the car to the route), `Maneuver`, `Announcer` (what to say and when), `Speakable`, `OffRoute`. Apple's `MKRoute.Step` is the drive **up to** its turn: the instruction happens at the end of the step. Checked against real routes.
+- `DriveSession` runs the drive: reroutes, traffic refresh every 2.5 minutes, better-order check every 5 minutes (offer at 5+ minutes saved, follows the "When a trip changes" setting, never for the user's own order), arrival by itself, countdown at stops. Location stops while parked and when the drive ends.
+- Background modes `location` and `audio` are set so directions continue with the screen locked. When In Use permission only.
+- MapKit gives no traffic per piece of route, so traffic shows on the map itself, not as colors on the route line.
+- Car art is original, rendered to `Assets.xcassets/Cars`. Holiday cars appear by date (`CarStyle.Kind.inSeason`).
+- Safety page once per terms version (`AppSettings.driveTerms`); `docs/terms.html` holds Apple's required notice. Not reviewed by a lawyer.
+- Debug: `-demoDrive YES` drives the real route with a simulated car; `-demoWrongTurn YES`, `-demoPace`. Screens `drive`, `driveoffer`, `drivestops`.
+- Not tested: a real car, CarPlay (needs Apple's entitlement), the voice through car Bluetooth.
+

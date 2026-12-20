@@ -233,6 +233,10 @@ final class DriveSession: NSObject, Identifiable, @preconcurrency CLLocationMana
                 let here = MKMapItem(placemark: MKPlacemark(coordinate: (car ?? from).coordinate))
                 let found = await roads.route(from: here, to: stop.place.item)
                 if Task.isCancelled { return }
+                #if DEBUG
+                // Long enough for the test to see the message.
+                if rerouting, demo != nil { try? await Task.sleep(for: .seconds(3)) }
+                #endif
                 if let found, next?.id == stop.id {
                     use(found, keepSaying: quietly)
                     break

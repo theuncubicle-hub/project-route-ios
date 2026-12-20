@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// Drives the sample trip along Apple Maps' real roads with a simulated car, faster than life.
@@ -58,6 +59,34 @@ final class DriveTests: XCTestCase {
         snap("drive-finished")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Start navigation"].waitForExistence(timeout: 10))
+    }
+
+    /// No simulated car: the iPhone's own location, permission question included.
+    func testRealLocationGivesDirections() throws {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 38.8339, longitude: -104.8214))
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments = ["-demoScreen", "route", "-driveTerms", "2026-12-20"]
+        app.launch()
+        guard app.buttons["Start navigation"].waitForExistence(timeout: 120) else { throw XCTSkip("No drive times from Apple Maps") }
+        app.buttons["Start navigation"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 15) {
+            snap("drive-permission")
+            allow.tap()
+        }
+        for step in 0..<6 {
+            XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 38.8339 + Double(step) * 0.0003, longitude: -104.8216))
+            sleep(1)
+        }
+        XCTAssertTrue(turnCard(app).waitForExistence(timeout: 60))
+        // Another app in front, then back: the drive is still on.
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(turnCard(app).waitForExistence(timeout: 30))
+        snap("drive-real-location")
     }
 
     func testWrongTurnFindsANewWay() throws {

@@ -325,7 +325,7 @@ private struct DriveMap: View {
         for point in session.road?.path.points ?? [] {
             area = area.union(MKMapRect(origin: MKMapPoint(CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)), size: MKMapSize(width: 1, height: 1)))
         }
-        let edge = max(max(area.width, area.height) * 0.12, 2000)
+        let edge = max(max(area.width, area.height) * 0.28, 2000)
         return .rect(area.insetBy(dx: -edge, dy: -edge))
     }
 
