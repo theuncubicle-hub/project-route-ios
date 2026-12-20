@@ -181,3 +181,4 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - Owner chose: ask on a close call. `FlexibleRoute.closeCalls` finds locations within 3 minutes and 1 mile of the pick using real drive times only, and always considers the one nearest the start. `CloseCallSheet` asks once per set of choices; an answer locks the location. Your route shows the runner-up with a Switch button (`TripStore.closeChoices`).
 - The shortlist now always keeps the location nearest the start (`always:`), since straight-line ranking could drop it.
 - Distance and Fuel say "Shortest location", not "Fastest".
+- Merged to main. [TestFlight run 50661102275](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50661102275) uploaded **build 26.1**; it is in Family and Owner Testing, status Testing. 25.1 was skipped on purpose (26.1 includes it). Next: the in-app drive screen (Update 2).
