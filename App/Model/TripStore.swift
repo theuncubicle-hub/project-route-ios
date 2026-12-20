@@ -542,7 +542,7 @@ final class TripStore {
     /// Asks about the first close call the user hasn't answered. One at a time: an answer plans again.
     private func askCloseCall() {
         #if DEBUG
-        if DemoTrip.screen == "locations" { return }
+        if DemoTrip.screen == "locations" || DemoTrip.screen == "routeclose" { return }
         #endif
         guard let next = stops.lazy.compactMap({ self.closeChoices[$0.id] })
             .first(where: { self.flexible[$0.id]?.locked == false && self.asked[$0.id] != $0.key }) else { return }

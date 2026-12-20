@@ -2,7 +2,7 @@
 import MapKit
 
 /// Debug-only sample trips for simulator screenshots. Launch with `-demoScreen` and one of:
-/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings, calendar, avoid, alert, close.
+/// home, plan, order, end, stop, when, route, routeend, search, locations, voice, trips, routines, settings, calendar, avoid, alert, close, routeclose (the route after the question).
 /// Uses public Colorado Springs landmarks, never personal data.
 enum DemoTrip {
     static var screen: String? { UserDefaults.standard.string(forKey: "demoScreen") }
@@ -21,7 +21,7 @@ enum DemoTrip {
             trip.setEnd(.start)
             return
         }
-        if screen == "close" {
+        if screen == "close" || screen == "routeclose" {
             // Any Starbucks. These two are in Denver, too far to use, so the app finds the real ones near the trip.
             let coffee = place("Starbucks", 39.7392, -104.9903)
             trip.addStop(place("Library", 38.8730, -104.7180))

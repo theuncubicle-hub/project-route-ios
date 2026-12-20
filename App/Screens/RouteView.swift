@@ -13,6 +13,7 @@ struct RouteView: View {
     @State private var demoLocations: Place?
     @State private var avoiding = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var fuel: FuelSettings { FuelSettings(mpg: mpg, price: price) }
 
@@ -84,7 +85,7 @@ struct RouteView: View {
         .page()
         .scrollDisabled(dragging)
         #if DEBUG
-        .defaultScrollAnchor(DemoTrip.screen == "routeend" ? .bottom : .top)
+        .defaultScrollAnchor(["routeend", "routeclose"].contains(DemoTrip.screen) ? .bottom : .top)
         #endif
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button { startNavigation() } label: { Label("Start navigation", systemImage: "location") }
@@ -351,9 +352,11 @@ struct RouteView: View {
 
     /// Another location of the same chain that suits the trip about as well.
     private func switchRow(_ choice: CloseChoice, _ other: CloseChoice.Option, last: Bool) -> some View {
-        HStack(spacing: 12) {
+        // Very large text puts the button under the words.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return HStack(spacing: 12) {
             RouteRail(mark: .none, below: !last)
-            HStack(spacing: 10) {
+            layout {
                 Text(other.sentence(choice.label, trip.objective))
                     .font(.subheadline)
                     .foregroundStyle(Theme.quiet)

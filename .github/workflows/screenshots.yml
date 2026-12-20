@@ -47,7 +47,7 @@ jobs:
             for screen in $SCREENS; do
               xcrun simctl terminate "$device" com.theuncubicle.projectroute || true
               xcrun simctl launch "$device" com.theuncubicle.projectroute -demoScreen "$screen"
-              case "$screen" in route*|locations|voice|finish) sleep 40;; *) sleep 9;; esac
+              case "$screen" in route*|locations|close|voice|finish) sleep 40;; *) sleep 9;; esac
               xcrun simctl io "$device" screenshot "shots/$screen-$mode.png"
             done
           done
