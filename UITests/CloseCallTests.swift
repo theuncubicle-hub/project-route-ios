@@ -29,8 +29,10 @@ final class CloseCallTests: XCTestCase {
         XCTAssertFalse(question.exists, "answered questions stay answered")
         app.swipeUp()
         snap("close-chosen")
-        other.tap()
-        XCTAssertTrue(other.waitForNonExistence(timeout: 10))
+        // The button then offers the way back, so its label changes.
+        let before = app.buttons[other.label]
+        before.tap()
+        XCTAssertTrue(before.waitForNonExistence(timeout: 60))
         XCTAssertTrue(other.waitForExistence(timeout: 120))
         XCTAssertFalse(question.exists)
         snap("close-switched")

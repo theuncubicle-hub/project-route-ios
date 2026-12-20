@@ -174,3 +174,10 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - `AvoidRoads`: tolls and highways per trip or for every new trip, passed to `MKDirections` (checked: ETAs do honor it) and to Apple Maps links (`avoid=`).
 - Privacy policy and the in-app summary updated for calendar, notifications and what goes to Apple.
 - UI tests cover a calendar event becoming a trip, avoiding highways, and a real alert arriving and opening its trip.
+
+### 2026-12-20, close calls between locations (Claude)
+
+- Owner report: a Starbucks under a mile from his start was passed over for one by the last stop. Cause: no bug in the solver, but no tie-breaker either. Apple Maps put the choices within about a minute of each other.
+- Owner chose: ask on a close call. `FlexibleRoute.closeCalls` finds locations within 3 minutes and 1 mile of the pick using real drive times only, and always considers the one nearest the start. `CloseCallSheet` asks once per set of choices; an answer locks the location. Your route shows the runner-up with a Switch button (`TripStore.closeChoices`).
+- The shortlist now always keeps the location nearest the start (`always:`), since straight-line ranking could drop it.
+- Distance and Fuel say "Shortest location", not "Fastest".

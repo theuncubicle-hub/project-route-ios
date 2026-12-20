@@ -49,23 +49,38 @@ struct CloseCallSheet: View {
         .background(Theme.ground.ignoresSafeArea())
     }
 
+    /// A, B, C: matches each row to its pin. Two locations can both be stop 1.
+    private func letter(_ option: CloseChoice.Option) -> some View {
+        let index = options.firstIndex { $0.id == option.id } ?? 0
+        return Text(["A", "B", "C"][min(index, 2)])
+            .font(.custom(Theme.Weight.bold.rawValue, fixedSize: 14))
+            .padding(.top, 2)
+            .foregroundStyle(Theme.onMarker)
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(Theme.marker))
+            .accessibilityHidden(true)
+    }
+
     private func row(_ option: CloseChoice.Option) -> some View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Stop \(option.position)").font(Theme.display(20, relativeTo: .title3)).foregroundStyle(Theme.ink)
-                Text(Place(item: option.item).address.isEmpty ? option.item.name ?? choice.label : Place(item: option.item).address)
-                    .foregroundStyle(Theme.ink)
-                if let miles = option.milesFromStart {
-                    Text(Format.miles(miles) + " from your start").font(.subheadline).foregroundStyle(Theme.quiet)
+        return HStack(alignment: .top, spacing: 12) {
+            letter(option)
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Stop \(option.position)").font(Theme.display(20, relativeTo: .title3)).foregroundStyle(Theme.ink)
+                    Text(Place(item: option.item).address.isEmpty ? option.item.name ?? choice.label : Place(item: option.item).address)
+                        .foregroundStyle(Theme.ink)
+                    if let miles = option.milesFromStart {
+                        Text(Format.miles(miles) + " from your start").font(.subheadline).foregroundStyle(Theme.quiet)
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(option.isPick ? pickLabel : option.difference(trip.objective))
+                    .font(Theme.display(17, relativeTo: .body))
+                    .foregroundStyle(option.isPick ? Theme.accent : Theme.ink)
+                    .multilineTextAlignment(.trailing)
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(option.isPick ? pickLabel : option.difference(trip.objective))
-                .font(Theme.display(17, relativeTo: .body))
-                .foregroundStyle(option.isPick ? Theme.accent : Theme.ink)
-                .multilineTextAlignment(.trailing)
         }
         .padding(16)
         .contentShape(Rectangle())
@@ -91,10 +106,7 @@ struct CloseCallSheet: View {
             }
             ForEach(options) { option in
                 Annotation(option.street ?? choice.label, coordinate: option.item.placemark.coordinate) {
-                    Text("\(option.position)").font(.custom(Theme.Weight.bold.rawValue, fixedSize: 14)).padding(.top, 2)
-                        .foregroundStyle(Theme.onMarker)
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(Theme.marker))
+                    letter(option)
                         .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2).padding(-2))
                 }
             }

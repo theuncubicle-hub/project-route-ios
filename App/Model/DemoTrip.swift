@@ -22,10 +22,10 @@ enum DemoTrip {
             return
         }
         if screen == "close" {
-            // Any Starbucks, with real ones by the start, along the way and beside the last stop.
-            let coffee = place("Starbucks", 38.8316, -104.8232)
+            // Any Starbucks. These two are in Denver, too far to use, so the app finds the real ones near the trip.
+            let coffee = place("Starbucks", 39.7392, -104.9903)
             trip.addStop(place("Library", 38.8730, -104.7180))
-            trip.addStop(coffee, flexible: FlexibleStop(label: "Starbucks", pool: [coffee.item, place("Starbucks", 38.9339, -104.7955).item]))
+            trip.addStop(coffee, flexible: FlexibleStop(label: "Starbucks", pool: [coffee.item, place("Starbucks", 39.7508, -104.9966).item]))
             let movies = place("Movie Theater", 38.9365, -104.7950)
             trip.addStop(movies)
             trip.setEnd(.open)
