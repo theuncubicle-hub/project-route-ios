@@ -195,3 +195,6 @@ Pull before starting. Before stopping, update this section: what changed, what i
 - Debug: `-demoDrive YES` drives the real route with a simulated car; `-demoWrongTurn YES`, `-demoPace`. Screens `drive`, `driveoffer`, `drivestops`.
 - Not tested: a real car, CarPlay (needs Apple's entitlement), the voice through car Bluetooth.
 
+- Merged to main with the owner's approval. [TestFlight run 50674341613](https://github.com/theuncubicle-hub/project-route-ios/actions/runs/50674341613) uploaded **build 27.1**, in Family and Owner Testing, status Testing. Waiting on the owner's first real drive.
+- Owner, 2026-12-20: Claude may upload passing builds to TestFlight without asking, and adds each one to Owner Testing and Family together. A public App Store release still needs his approval.
+- App Privacy label, read from the SDK privacy files (GoogleMobileAds 12.14.0 and UMP): coarse location, device ID, advertising data and product interaction (linked); crash, performance and other diagnostic data (not linked). Device ID is marked as tracking by Google; the app never asks for ATT, so decide this answer with the owner before publishing.
