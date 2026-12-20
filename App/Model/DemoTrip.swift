@@ -15,6 +15,12 @@ enum DemoTrip {
             return Place(item: item)
         }
         trip.setStart(place("City Hall", 38.8339, -104.8214))
+        if screen == "avoid" {
+            // Up Interstate 25 and back, so avoiding highways makes a real difference.
+            trip.addStop(place("North Shop", 38.9620, -104.7950))
+            trip.setEnd(.start)
+            return
+        }
         if screen != "locations" {
             // Two pickups, then the movies by 12:45 tomorrow.
             let sam = place("Library", 38.8730, -104.7180), alex = place("Museum", 38.8580, -104.8000)

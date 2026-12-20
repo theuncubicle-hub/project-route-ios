@@ -230,7 +230,8 @@ struct RouteView: View {
     }
 
     private var alertDetail: String {
-        let time = Format.when(trip.departure)
+        let day = Calendar.current.isDateInToday(trip.departure) ? "" : " " + Format.day(trip.departure)
+        let time = Format.time(trip.departure) + day
         return trip.departure.timeIntervalSinceNow > LeaveAlerts.early ? "15 minutes before, then at " + time : Format.capitalized("at " + time)
     }
 

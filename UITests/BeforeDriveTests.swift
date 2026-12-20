@@ -33,7 +33,7 @@ final class BeforeDriveTests: XCTestCase {
         guard app.staticTexts["Roads to avoid"].waitForExistence(timeout: 90) else { throw XCTSkip("No drive times from Apple Maps") }
         let highways = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Highways'")).firstMatch
         XCTAssertTrue(highways.waitForExistence(timeout: 10))
-        let known = NSPredicate(format: "label CONTAINS 'add'")
+        let known = NSPredicate(format: "label CONTAINS 'Would add about'")
         expectation(for: known, evaluatedWith: highways)
         waitForExpectations(timeout: 60)
         snap("avoid")

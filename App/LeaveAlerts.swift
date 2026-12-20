@@ -52,7 +52,7 @@ final class LeaveAlerts: NSObject {
         add(names[0], saved, at: leaves.addingTimeInterval(-early), title: "Leave in 15 minutes",
             body: "\(saved.title), \(Format.stops(saved.stops.count)). Tap to check traffic again before you go.")
         add(names[1], saved, at: leaves, title: "Time to leave",
-            body: "\(saved.title). Leave now to arrive at \(final) at \(Format.time(arrives)).")
+            body: (saved.title == final ? "" : saved.title + ". ") + "Leave now to arrive at \(final) at \(Format.time(arrives)).")
     }
 
     private static func add(_ id: String, _ saved: SavedTrip, at date: Date, title: String, body: String) {
@@ -70,13 +70,18 @@ final class LeaveAlerts: NSObject {
 }
 
 extension LeaveAlerts: UNUserNotificationCenterDelegate {
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    // Completion handlers, not async: iOS requires the answer on the main thread and crashes otherwise.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let id = (response.notification.request.content.userInfo[Self.tripKey] as? String).flatMap(UUID.init(uuidString:))
-        await MainActor.run { self.opened = id }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { LeaveAlerts.shared.opened = id }
+            completionHandler()
+        }
     }
 }
